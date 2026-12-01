@@ -206,6 +206,32 @@ test('first-account setup creates owner and workspace with a secure session', as
     body: JSON.stringify({ email: 'owner@example.com', password: 'N!ghtly-River-824!' }),
   });
   assert.equal(login.status, 200);
+  const loginCookie = login.headers.get('set-cookie');
+  assert.ok(loginCookie);
+
+  const memberWorkspaces = await fetch(base + '/api/workspaces', { headers: { Cookie: loginCookie.split(';')[0] } });
+  const workspaceId = (await memberWorkspaces.json()).workspaces[0].id;
+  await pool.query(
+    `INSERT INTO users (id,email,display_name,password_hash)
+     VALUES (gen_random_uuid(),$1,$2,$3)`,
+    ['member@example.com', 'Member', 'scrypt$unused$unused'],
+  );
+  const member = (await pool.query("SELECT id FROM users WHERE email=$1", ['member@example.com'])).rows[0];
+  await pool.query(
+    'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+    [workspaceId, member.id, 'member'],
+  );
+  const removeMember = await fetch(base + `/api/workspaces/${workspaceId}/members/${member.id}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+  });
+  assert.equal(removeMember.status, 200);
+
+  const leave = await fetch(base + `/api/workspaces/${workspaceId}/leave`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+  });
+  assert.equal(leave.status, 409);
 
   const weak = await fetch(base + '/api/auth/setup', {
     method: 'POST',

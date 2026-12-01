@@ -459,6 +459,26 @@ function createApp(pool) {
     return rows[0] || null;
   }
 
+  function requireWorkspaceRole(...roles) {
+    return async (req, res, next) => {
+      if (!req.user) return res.status(404).json({ error: 'That workspace was not found.' });
+      const workspaceId = req.params.workspaceId || req.params.id;
+      if (!workspaceId) return res.status(404).json({ error: 'That workspace was not found.' });
+      try {
+        const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+        if (!membership) return res.status(404).json({ error: 'That workspace was not found.' });
+        if (!roles.includes(membership.role)) {
+          return res.status(403).json({ error: 'You do not have permission to do that.' });
+        }
+        req.workspaceRole = membership.role;
+        next();
+      } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Could not verify workspace access.' });
+      }
+    };
+  }
+
   app.get('/api/workspaces', requireUser, async (req, res) => {
     const { rows } = await pool.query(`
       SELECT w.id,w.name,w.timezone,wm.role
@@ -515,6 +535,112 @@ function createApp(pool) {
     } finally {
       client.release();
     }
+  });
+
+  app.get('/api/workspaces/:workspaceId/members', requireUser, requireWorkspaceRole('viewer','member','admin','owner'), async (req, res) => {
+    const { rows } = await pool.query(`
+      SELECT u.id,u.email,u.display_name,wm.role
+      FROM workspace_members wm
+      JOIN users u ON u.id=wm.user_id
+      WHERE wm.workspace_id=$1
+      ORDER BY u.display_name,u.email
+    `, [req.params.workspaceId]);
+    res.json({ members: rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      displayName: row.display_name,
+      role: row.role,
+    })) });
+  });
+
+  app.patch('/api/workspaces/:workspaceId/members/:memberId', requireUser, requireWorkspaceRole('admin','owner'), async (req, res) => {
+    const workspaceId = req.params.workspaceId;
+    const memberId = req.params.memberId;
+    const role = req.body?.role;
+    if (!['member','viewer','admin','owner'].includes(role)) {
+      return res.status(400).json({ error: 'Choose a valid workspace role.' });
+    }
+    const target = await workspaceMembership(pool, workspaceId, memberId);
+    if (!target) return res.status(404).json({ error: 'That member was not found.' });
+    if (req.workspaceRole !== 'owner' && (target.role === 'owner' || role === 'owner')) {
+      return res.status(403).json({ error: 'Only an Owner can change Owner roles.' });
+    }
+    const ownerCount = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_members WHERE workspace_id=$1 AND role='owner'",
+      [workspaceId],
+    );
+    if (target.role === 'owner' && role !== 'owner' && ownerCount.rows[0].count <= 1) {
+      return res.status(409).json({ error: 'A workspace must keep at least one Owner.' });
+    }
+    await pool.query(
+      'UPDATE workspace_members SET role=$1 WHERE workspace_id=$2 AND user_id=$3',
+      [role, workspaceId, memberId],
+    );
+    await pool.query(
+      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [workspaceId, req.user.id, req.user.displayName, 'change_role', 'member', memberId,
+        JSON.stringify({ role })],
+    );
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/workspaces/:workspaceId/members/:memberId', requireUser, requireWorkspaceRole('admin','owner'), async (req, res) => {
+    const workspaceId = req.params.workspaceId;
+    const memberId = req.params.memberId;
+    const target = await workspaceMembership(pool, workspaceId, memberId);
+    if (!target) return res.status(404).json({ error: 'That member was not found.' });
+    if (target.role === 'owner' && req.workspaceRole !== 'owner') {
+      return res.status(403).json({ error: 'Only an Owner can remove an Owner.' });
+    }
+    const ownerCount = await pool.query(
+      "SELECT count(*)::int AS count FROM workspace_members WHERE workspace_id=$1 AND role='owner'",
+      [workspaceId],
+    );
+    if (target.role === 'owner' && ownerCount.rows[0].count <= 1) {
+      return res.status(409).json({ error: 'A workspace must keep at least one Owner.' });
+    }
+    await pool.query(
+      'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+      [workspaceId, memberId],
+    );
+    await pool.query(
+      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [workspaceId, req.user.id, req.user.displayName, 'remove_member', 'member', memberId],
+    );
+    res.json({ ok: true });
+  });
+
+  app.post('/api/workspaces/:workspaceId/leave', requireUser, async (req, res) => {
+    const workspaceId = req.params.workspaceId;
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership) return res.status(404).json({ error: 'That workspace was not found.' });
+    if (membership.role === 'owner') {
+      const ownerCount = await pool.query(
+        "SELECT count(*)::int AS count FROM workspace_members WHERE workspace_id=$1 AND role='owner'",
+        [workspaceId],
+      );
+      if (ownerCount.rows[0].count <= 1) {
+        return res.status(409).json({ error: 'The last Owner cannot leave.' });
+      }
+    }
+    await pool.query(
+      'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+      [workspaceId, req.user.id],
+    );
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/workspaces/:workspaceId/settings', requireUser, requireWorkspaceRole('admin','owner'), async (req, res) => {
+    const timezone = typeof req.body?.timezone === 'string' ? req.body.timezone : '';
+    if (!timezone) return res.status(400).json({ error: 'Choose a workspace time zone.' });
+    const updated = await pool.query(
+      'UPDATE workspaces SET timezone=$1,updated_at=now() WHERE id=$2 AND deleted_at IS NULL RETURNING id,name,timezone',
+      [timezone, req.params.workspaceId],
+    );
+    if (!updated.rowCount) return res.status(404).json({ error: 'That workspace was not found.' });
+    res.json({ workspace: updated.rows[0] });
   });
 
   app.delete('/api/workspaces/:id', requireUser, async (req, res) => {

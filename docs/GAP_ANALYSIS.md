@@ -22,7 +22,7 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 | FR-AUT-14 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-15 | Partial | Partial | server.js: no password policy UI or authentication; no password code | Missing password breach/reuse policy and authenticated password flows | Phase 1 | M |
 | FR-WSP-01 | Built | Partial | server.js workspace switch/list/create routes and workspace_members exist | Complete workspace switch UI and cross-workspace isolation tests | Phase 1 | M |
-| FR-WSP-02 | Built | Partial | workspace_members has owner/admin/member/viewer; central role middleware remains to complete | Enforce the role matrix on every workspace endpoint | Phase 1 | L |
+| FR-WSP-02 | Built | Partial | workspace_members and requireWorkspaceRole cover owner/admin/member/viewer | Apply the matrix to every project/task/workspace endpoint | Phase 1 | L |
 | FR-WSP-03 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-04 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-05 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
@@ -31,7 +31,7 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 | FR-WSP-08 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-09 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-10 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
-| FR-WSP-11 | Planned | Missing | No timezone setting or zone-aware scheduling found | Implement workspace zone and zone-aware due/scheduled items | Phase 1 | M |
+| FR-WSP-11 | Planned | Partial | workspaces.timezone defaults to Africa/Lagos and settings endpoint updates it | Add due-time semantics and scheduled-job timezone execution | Phase 1 | M |
 | FR-WSP-12 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-PRJ-01 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-PRJ-02 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
