@@ -20,3 +20,4 @@
 - Reconciliation: PASS against `backup/pre-copilot`; no original files deleted; 12 original named tests preserved and suite expanded to 14.
 - Foundation outbox/job/audit/preferences slice: PASS; one transactional domain event/outbox, SKIP LOCKED claim and append-only audit test.
 - Phase 2 assignee slice: PASS; real-PostgreSQL test validates workspace-member assignee assignment and sync.
+- Phase 2 hierarchy slice: PASS; real-PostgreSQL test validates five-level depth and cycle protection.

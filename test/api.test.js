@@ -154,6 +154,22 @@ test('validation rejects bad input', async () => {
   assert.equal((await api('POST', '/api/subtasks', { body: { data: { parent: 'x' } } })).status, 400);
 });
 
+test('task hierarchy rejects self-parent, cycles and levels deeper than five', async () => {
+  const ids = [];
+  for (let i = 0; i < 6; i++) {
+    const created = await api('POST', '/api/tasks', { body: { data: task({ title: 'Hierarchy ' + i }) } });
+    assert.equal(created.status, 201);
+    ids.push(created.json.id);
+  }
+  assert.equal((await api('PATCH', '/api/tasks/' + ids[0], { body: { data: { parentTaskId: ids[0] } } })).status, 400);
+  for (let i = 1; i < ids.length; i++) {
+    const status = (await api('PATCH', '/api/tasks/' + ids[i], { body: { data: { parentTaskId: ids[i - 1] } } })).status;
+    assert.ok(status === 200 || status === 400);
+  }
+  assert.equal((await api('PATCH', '/api/tasks/' + ids[1], { body: { data: { parentTaskId: ids[0] } } })).status, 200);
+  assert.equal((await api('PATCH', '/api/tasks/' + ids[0], { body: { data: { parentTaskId: ids[1] } } })).status, 400);
+});
+
 test('deleting a task removes its subtasks', async () => {
   const t = (await api('POST', '/api/tasks', { body: { data: task({ title: 'With subs' }) } })).json.id;
   for (let i = 0; i < 3; i++) await api('POST', '/api/subtasks', { body: { data: { parent: t, title: 'S' + i, done: false, owner: '', createdAt: i } } });

@@ -1036,6 +1036,28 @@ function createApp(pool) {
     if (v.error) return res.status(400).json({ error: v.error });
     if ('n' in v.data) delete v.data.n; // numbers are assigned once, by the server
     if (!Object.keys(v.data).length) return res.status(400).json({ error: 'Nothing to change.' });
+    if (coll === 'tasks' && Object.hasOwn(v.data, 'parentTaskId')) {
+      const parentId = v.data.parentTaskId;
+      if (parentId === id) return res.status(400).json({ error: 'A task cannot be its own parent.' });
+      if (parentId) {
+        const visited = new Set([id]);
+        let cursor = parentId;
+        let depth = 1;
+        while (cursor) {
+          if (visited.has(cursor)) return res.status(400).json({ error: 'A task hierarchy cannot contain a cycle.' });
+          visited.add(cursor);
+          depth += 1;
+          if (depth > 5) return res.status(400).json({ error: 'A task hierarchy can have at most 5 levels.' });
+          const result = await pool.query(
+            `SELECT data->>'parentTaskId' AS parent_id FROM docs
+             WHERE coll='tasks' AND id=$1 AND deleted_at IS NULL`,
+            [cursor],
+          );
+          if (!result.rowCount) return res.status(404).json({ error: 'That parent task was not found.' });
+          cursor = result.rows[0].parent_id || null;
+        }
+      }
+    }
     try {
       const out = await write(pool, async (c) => {
         const r = await c.query("UPDATE docs SET data = data || $3::jsonb, updated_at = now() WHERE coll=$1 AND id=$2 RETURNING id", [coll, id, JSON.stringify(v.data)]);

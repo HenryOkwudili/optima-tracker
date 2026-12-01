@@ -53,7 +53,7 @@ Generated 1 December 2026. Reconciled against `backup/pre-copilot` before featur
 | FR-TSK-09 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-09 | Phase 2 | M |
 | FR-TSK-10 | Planned | Partial | Original: Missing; task_assignees, member validation and assignee sync exist | Add notifications, My Tasks and full assignee UI/API behavior | FR-TSK-10 | Phase 2 | M |
 | FR-TSK-11 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-11 | Unassigned | M |
-| FR-TSK-12 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-12 | Unassigned | M |
+| FR-TSK-12 | Planned | Partial | Original: Missing; parentTaskId and five-level/cycle validation exist | Add aggregate progress, estimates/story-points roll-up and UI | FR-TSK-12 | Phase 2 | M |
 | FR-TSK-13 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-13 | Unassigned | M |
 | FR-TSK-14 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-14 | Unassigned | M |
 | FR-TSK-15 | Planned | Partial | Original: Missing | Original permanent delete became 30-day soft delete with restore for tasks/subtasks | FR-TSK-15 | Phase 1 | M |
