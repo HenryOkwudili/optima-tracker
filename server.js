@@ -31,6 +31,8 @@ const SCHEMA = {
     note: str(5000),
     createdAt: ms, doneAt: msOrNull, escalatedAt: msOrNull, updatedAt: msOrNull,
     escalatedTo: (v) => v === null || str(80)(v),
+    taskType: (v) => ['task','bug','story','epic'].includes(v),
+    parentTaskId: (v) => v === null || str(100)(v),
   },
   subtasks: {
     parent: str(100),
@@ -553,6 +555,48 @@ function createApp(pool) {
     res.json({ user: req.user });
   });
 
+  app.put('/api/tasks/:taskId/assignees', requireUser, async (req, res) => {
+    const taskId = req.params.taskId;
+    const workspaceId = typeof req.body?.workspaceId === 'string' ? req.body.workspaceId : '';
+    const assigneeIds = Array.isArray(req.body?.assigneeIds) ? req.body.assigneeIds : null;
+    if (!workspaceId || !assigneeIds) return res.status(400).json({ error: 'workspaceId and assigneeIds are required.' });
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership) return res.status(404).json({ error: 'That task was not found.' });
+    const uniqueIds = [...new Set(assigneeIds)];
+    if (uniqueIds.length > 50) return res.status(400).json({ error: 'A task can have at most 50 assignees.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const userId of uniqueIds) {
+        if (typeof userId !== 'string') throw new Error('Assignee ids must be strings.');
+        const member = await client.query(
+          'SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+          [workspaceId, userId],
+        );
+        if (!member.rowCount) throw Object.assign(new Error('Assignee must be a workspace member.'), { status: 400 });
+      }
+      await client.query(
+        'DELETE FROM task_assignees WHERE task_id=$1',
+        [taskId],
+      );
+      for (const userId of uniqueIds) {
+        await client.query(
+          'INSERT INTO task_assignees (task_id,user_id,workspace_id) VALUES ($1,$2,$3)',
+          [taskId, userId, workspaceId],
+        );
+      }
+      await client.query('COMMIT');
+      res.json({ assigneeIds: uniqueIds });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      console.error(error);
+      res.status(500).json({ error: 'Could not update assignees.' });
+    } finally {
+      client.release();
+    }
+  });
+
   app.get('/api/notifications/preferences', requireUser, async (req, res) => {
     const { rows } = await pool.query(
       'SELECT email_enabled,digest_minutes FROM notification_preferences WHERE user_id=$1',
@@ -874,12 +918,14 @@ function createApp(pool) {
       const { rows: m } = await pool.query("SELECT v FROM meta WHERE k='rev'");
       const rev = Number(m[0].v);
       if (req.query.since !== undefined && Number(req.query.since) === rev) return res.json({ rev, unchanged: true });
-      const [{ rows }, { rows: settings }] = await Promise.all([
+      const [{ rows }, { rows: settings }, { rows: assignees }] = await Promise.all([
         pool.query('SELECT coll, id, data FROM docs WHERE deleted_at IS NULL ORDER BY created_at, id'),
         pool.query('SELECT name, value FROM app_settings'),
+        pool.query('SELECT task_id,user_id FROM task_assignees'),
       ]);
-      const out = { rev, tasks: [], subtasks: [], workstreams: [], owners: [] };
+      const out = { rev, tasks: [], subtasks: [], workstreams: [], owners: [], assignees: [] };
       for (const r of rows) if (out[r.coll]) out[r.coll].push({ id: r.id, data: r.data });
+      out.assignees = assignees;
       for (const setting of settings) if (out[setting.name]) out[setting.name] = setting.value;
       res.json(out);
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load.' }); }

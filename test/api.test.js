@@ -292,6 +292,20 @@ test('first-account setup creates owner and workspace with a secure session', as
     'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
     [workspaceId, member.id, 'member'],
   );
+  const taskCreate = await fetch(base + '/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ data: { title: 'Multi owner', ws: 'Close-out', owner: '', watcher: '', priority: 'med', status: 'todo', day: '2026-12-01', due: '', note: '', createdAt: 1 } }),
+  });
+  assert.equal(taskCreate.status, 201);
+  const assignees = await fetch(base + `/api/tasks/${taskCreate.json.id}/assignees`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ workspaceId, assigneeIds: [member.id] }),
+  });
+  const assigneeJson = await assignees.json();
+  assert.equal(assignees.status, 200, JSON.stringify(assigneeJson));
+  assert.deepEqual(assigneeJson.assigneeIds, [member.id]);
   const removeMember = await fetch(base + `/api/workspaces/${workspaceId}/members/${member.id}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
