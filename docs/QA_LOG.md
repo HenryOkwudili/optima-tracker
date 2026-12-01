@@ -1,0 +1,15 @@
+# QA log
+
+## Baseline 1 December 2026
+- Repository branch: `feature/brd-conformance`
+- Build: PASS (`npm run build`)
+- API logic suite without real PostgreSQL: PASS (2 tests; API suite skipped because `TEST_DATABASE_URL` was unset)
+- Real PostgreSQL API suite: PASS (12 tests) against local throwaway database `optima_brd_test`
+- Browser suite: unavailable; no Playwright suite or dependency exists
+- Accessibility suite: unavailable; no axe suite or dependency exists
+- Lint/format/type-check scripts: unavailable
+- Dependency audit: not yet run
+- 10,000-task benchmark: not yet run
+
+## Phase 1
+- Pending.

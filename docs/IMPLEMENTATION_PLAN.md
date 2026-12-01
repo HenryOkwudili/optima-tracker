@@ -1,0 +1,78 @@
+# Implementation plan
+
+## Sequencing
+
+The source of truth is `docs/BRD.md`, and BRL rules override module requirements. Work in the v2.2 dependency order:
+
+1. Foundations
+2. Accounts and workspaces
+3. Core work management
+4. Views, search, collaboration, notifications and files
+5. Import/export, reporting and time tracking
+6. Integrations, automation and public API
+7. Security, administration, docs, AI and mobile
+8. Brand housekeeping and manual launch checks
+
+Within each module: Must, then Should, then Could.
+
+## Phase 1 — Foundations
+
+1. Replace the anonymous generic `docs` write model with typed Cortex Tracker entities and authorization.
+2. Implement central workspace membership and role checks.
+3. Add the domain event bus and transactional outbox.
+4. Add a PostgreSQL job queue using `SKIP LOCKED`, retries and unique keys.
+5. Add append-only audit-log protection and audit events.
+6. Add workspace time zones and due-time semantics.
+7. Add task trash and soft-delete/restore/purge behavior.
+8. Implement notification preferences.
+9. Finish strong-password requirements, breach provider, reuse warning and policy controls.
+10. Add Playwright and axe to CI and establish lint/format scripts.
+
+Exit gate: authentication/workspace isolation works; foundations have real-PostgreSQL tests; T-17, T-18 and T-19 are covered or implemented as applicable.
+
+## Phase 2 — Core work management
+
+Build WSP-08..12, TSK-10..16, REL-06..08, FLD-05..07 and PRJ-07..09.
+Work from the existing task/subtask behavior but migrate it into project/workspace entities without losing legacy close-out data.
+
+Exit gate: targeted API/UI tests pass for richer tasks, fields and project templates.
+
+## Phase 3 — Views, search, collaboration, notifications and files
+
+Build VWS-08..13, SRC-06..09, COL-05..07, NTF-06..08 and FIL-05..07, and sprint reporting requirements SPR-07..10.
+Use WebSocket push with polling fallback. Preserve the one-service architecture.
+
+Exit gate: keyboard routes, pagination, comments/presence fallback and file sandboxing pass their acceptance criteria.
+
+## Phase 4 — Import/export, reporting and time
+
+Build IMP-03..06, RPT-03..06 and TIM-01..04.
+Import must have field mapping, dry run and undo. Reporting must have exports and scheduled delivery.
+
+Exit gate: 1,000-row import test and reporting/time entry tests pass.
+
+## Phase 5 — Integrations and automation
+
+Build INT-01..06 and AUTO-01..06. Use provider interfaces and fakes.
+API tokens, scopes, signed webhooks, retry/sequence behavior and rate limits follow BRL-25 and T-14/T-15.
+
+Exit gate: public API, automation, webhook retry and Slack/GitHub/iCal provider surfaces pass tests.
+
+## Phase 6 — Security, administration, docs, AI and mobile
+
+Build AUT-10..14, ADM-02..06, DOC-01..04, AI-01..05 and MOB-01..05.
+AI remains administrator-controlled and off by default. PWA precedes native clients.
+
+Exit gate: 2FA/SSO/SCIM or explicitly deferred items, docs/forms, PWA and AI feature tests pass.
+
+## Deferred items
+
+No requirement may be silently omitted. A skipped/deferred requirement must include a reason in this document or `docs/BLOCKERS.md`.
+
+Current manual/dependency deferrals:
+- Trademark clearance
+- Independent penetration test
+- Manual screen-reader audit
+- Cross-browser audit
+- SMTP and third-party credentials
+- Legal data-processing agreement
