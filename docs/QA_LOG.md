@@ -16,3 +16,4 @@
 - Verified: first-account setup, hashed-session login/logout, workspace creation, password rejection and migration bootstrap.
 - Role slice: PASS; member removal, last-owner leave protection and workspace settings were tested.
 - Trash slice: PASS; task and subtask soft-delete/restore now pass real-PostgreSQL tests.
+- Password-reset slice: PASS; reset submission updates the password and revokes sessions.

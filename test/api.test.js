@@ -240,6 +240,25 @@ test('first-account setup creates owner and workspace with a secure session', as
   });
   assert.equal(leave.status, 409);
 
+  const resetToken = 'reset-test-token';
+  const ownerId = (await pool.query("SELECT id FROM users WHERE email=$1", ['owner@example.com'])).rows[0].id;
+  await pool.query(
+    `INSERT INTO password_resets (user_id,token_hash,expires_at)
+     VALUES ($1,digest($2,'sha256'),now()+interval '1 hour')`,
+    [ownerId, resetToken],
+  ).catch(async () => {
+    await pool.query(
+      'INSERT INTO password_resets (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval \'1 hour\')',
+      [ownerId, require('crypto').createHash('sha256').update(resetToken).digest('hex')],
+    );
+  });
+  const reset = await fetch(base + '/api/auth/password-reset/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: resetToken, password: 'R!ver-Moon-9042!' }),
+  });
+  assert.equal(reset.status, 200);
+
   const weak = await fetch(base + '/api/auth/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

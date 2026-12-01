@@ -433,6 +433,69 @@ function createApp(pool) {
     return res.json({ user: { id: user.id, email: user.email, displayName: user.display_name } });
   });
 
+  app.post('/api/auth/password-reset/request', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const generic = { ok: true, message: 'If an account exists, reset instructions have been sent.' };
+    if (!email) return res.json(generic);
+    try {
+      const found = await pool.query('SELECT id,email FROM users WHERE email=$1', [email]);
+      if (found.rowCount) {
+        const token = crypto.randomBytes(32).toString('base64url');
+        await pool.query(
+          `INSERT INTO password_resets (user_id,token_hash,expires_at)
+           VALUES ($1,$2,now()+interval '1 hour')`,
+          [found.rows[0].id, hashSecret(token)],
+        );
+        await pool.query(
+          `INSERT INTO audit_log (actor_id,actor_name,action,target_type,target_id)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [found.rows[0].id, found.rows[0].email, 'request_password_reset', 'user', found.rows[0].id],
+        );
+      }
+    } catch (error) {
+      console.error(error);
+    }
+    return res.json(generic);
+  });
+
+  app.post('/api/auth/password-reset/submit', async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!token) return res.status(400).json({ error: 'The reset link is invalid.' });
+    const reset = await pool.query(
+      `SELECT pr.id,pr.user_id,u.email
+       FROM password_resets pr
+       JOIN users u ON u.id=pr.user_id
+       WHERE pr.token_hash=$1 AND pr.used_at IS NULL AND pr.expires_at > now()`,
+      [hashSecret(token)],
+    );
+    if (!reset.rowCount) return res.status(400).json({ error: 'The reset link is invalid or has expired.' });
+    const passwordError = validatePassword(password, reset.rows[0].email);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE password_resets SET used_at=now() WHERE id=$1 AND used_at IS NULL', [reset.rows[0].id]);
+      await client.query('UPDATE users SET password_hash=$1,updated_at=now() WHERE id=$2', [
+        hashPassword(password),
+        reset.rows[0].user_id,
+      ]);
+      await client.query(
+        'UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
+        [reset.rows[0].user_id],
+      );
+      await client.query('COMMIT');
+      clearSessionCookie(res);
+      return res.json({ ok: true });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      console.error(error);
+      return res.status(500).json({ error: 'Could not reset the password.' });
+    } finally {
+      client.release();
+    }
+  });
+
   app.post('/api/auth/logout', async (req, res) => {
     if (req.sessionId) {
       await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [req.sessionId]);

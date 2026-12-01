@@ -9,7 +9,7 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 | FR-AUT-01 | Built | Partial | server.js setup/login routes use scrypt and constant-time password verification | Complete breach/reuse/admin policy and lockout behavior | Phase 1 | M |
 | FR-AUT-02 | Built | Partial | server.js first-account setup creates owner/workspace; setup is single-run | Invitation-only account creation remains to build | Phase 1 | M |
 | FR-AUT-03 | Built | Done | server.js creates a random hashed 30-day sliding session and revokes it on logout | Verify sliding renewal and session-list UI | Phase 1 | M |
-| FR-AUT-04 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
+| FR-AUT-04 | Built | Partial | Password-reset request and submit routes create 1-hour reset rows and revoke sessions | Add email delivery and full retry/rate-limit behavior | Phase 1 | M |
 | FR-AUT-05 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-06 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-07 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
