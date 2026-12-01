@@ -3,7 +3,7 @@
 | Phase | Status | FRs completed | Notes |
 |---|---|---:|---|
 | Step 0: orientation | Complete | 0 | Baseline, gap and implementation documents |
-| Phase 1: foundations | Pending | 0 | |
+| Phase 1: foundations | In progress | 3 | Authentication/session foundation and workspace creation |
 | Phase 2: core work management | Pending | 0 | |
 | Phase 3: views, collaboration and files | Pending | 0 | |
 | Phase 4: import, reporting and time | Pending | 0 | |

@@ -12,4 +12,5 @@
 - 10,000-task benchmark: not yet run
 
 ## Phase 1
-- Pending.
+- Foundation migration and auth slice: PASS build and 13 real-PostgreSQL tests.
+- Verified: first-account setup, hashed-session login/logout, workspace creation, password rejection and migration bootstrap.

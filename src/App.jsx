@@ -9,6 +9,7 @@ import Overview from './components/Overview.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
+import AuthGate from './components/AuthGate.jsx';
 import { isFinished, isOverdue, toDateInput } from './utils.js';
 
 const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done'], ['merged', 'Merged'], ['closed', 'Closed']];
@@ -29,6 +30,10 @@ function initialTheme() {
 }
 
 export default function App() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authUser, setAuthUser] = useState(null);
+  const [authWorkspace, setAuthWorkspace] = useState(null);
+  const [setupRequired, setSetupRequired] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [subtasks, setSubtasks] = useState([]);
   const [workstreams, setWorkstreams] = useState([]);
@@ -55,6 +60,30 @@ export default function App() {
   const revision = useRef(null);
   const syncing = useRef(false);
   const syncFailures = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    async function loadAuth() {
+      try {
+        const status = await apiRequest('/api/auth/status');
+        if (active) setSetupRequired(status.setupRequired);
+        if (!status.setupRequired) {
+          try {
+            const me = await apiRequest('/api/auth/me');
+            if (active) setAuthUser(me.user);
+            const workspaces = await apiRequest('/api/workspaces');
+            if (active) setAuthWorkspace(workspaces.workspaces[0] || null);
+          } catch {
+            if (active) setAuthUser(null);
+          }
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+    loadAuth();
+    return () => { active = false; };
+  }, []);
 
   const refresh = useCallback(async () => {
     if (syncing.current) return;
@@ -335,6 +364,24 @@ export default function App() {
     />
   );
   const dayCount = new Set(tasks.map((task) => task.day).filter(Boolean)).size;
+
+  if (authLoading) {
+    return <main className="grid min-h-screen place-items-center bg-[#f4f5f7] text-sm text-slate-500 dark:bg-[#0c0e11] dark:text-slate-300" role="status">Loading Cortex Tracker…</main>;
+  }
+  if (setupRequired || !authUser) {
+    return (
+      <AuthGate
+        setupRequired={setupRequired}
+        onAuthenticated={async () => {
+          const me = await apiRequest('/api/auth/me');
+          const workspaces = await apiRequest('/api/workspaces');
+          setAuthUser(me.user);
+          setSetupRequired(false);
+          setAuthWorkspace(workspaces.workspaces[0] || null);
+        }}
+      />
+    );
+  }
 
   return (
     <div className={`min-h-screen bg-[#f4f5f7] text-slate-900 dark:bg-[#0c0e11] dark:text-slate-100 lg:grid ${collapsed ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[330px_minmax(0,1fr)]'}`}>

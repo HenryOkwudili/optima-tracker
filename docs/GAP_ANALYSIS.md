@@ -6,9 +6,9 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 
 | ID | BRD status | ACTUAL status | Evidence | Gap | Phase | Effort |
 |---|---|---|---|---|---|---|
-| FR-AUT-01 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
-| FR-AUT-02 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
-| FR-AUT-03 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
+| FR-AUT-01 | Built | Partial | server.js setup/login routes use scrypt and constant-time password verification | Complete breach/reuse/admin policy and lockout behavior | Phase 1 | M |
+| FR-AUT-02 | Built | Partial | server.js first-account setup creates owner/workspace; setup is single-run | Invitation-only account creation remains to build | Phase 1 | M |
+| FR-AUT-03 | Built | Done | server.js creates a random hashed 30-day sliding session and revokes it on logout | Verify sliding renewal and session-list UI | Phase 1 | M |
 | FR-AUT-04 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-05 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-06 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
@@ -21,8 +21,8 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 | FR-AUT-13 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-14 | Planned | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-AUT-15 | Partial | Partial | server.js: no password policy UI or authentication; no password code | Missing password breach/reuse policy and authenticated password flows | Phase 1 | M |
-| FR-WSP-01 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
-| FR-WSP-02 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
+| FR-WSP-01 | Built | Partial | server.js workspace switch/list/create routes and workspace_members exist | Complete workspace switch UI and cross-workspace isolation tests | Phase 1 | M |
+| FR-WSP-02 | Built | Partial | workspace_members has owner/admin/member/viewer; central role middleware remains to complete | Enforce the role matrix on every workspace endpoint | Phase 1 | L |
 | FR-WSP-03 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-04 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |
 | FR-WSP-05 | Built | Missing | No implementation matching this requirement in server.js or src/ | Build full module per BRD | Phase 1 | L |

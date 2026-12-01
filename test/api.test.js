@@ -23,7 +23,13 @@ const task = (over = {}) => ({ title: 'T', ws: 'OPEX', owner: 'A', watcher: '', 
 
 test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
-  await pool.query('DROP TABLE IF EXISTS docs, meta, audit, app_settings');
+  await pool.query(`
+    DROP TABLE IF EXISTS
+      audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      invitations, password_resets, sessions, workspace_members, workspaces,
+      users, schema_migrations, docs, meta, audit, app_settings
+    CASCADE
+  `);
   await migrate(pool);
   const app = createApp(pool);
   await new Promise((res) => { server = app.listen(0, res); });
@@ -154,4 +160,62 @@ test('writes are recorded anonymously in the audit table', async () => {
   assert.equal(rows[0].who, 'Anonymous');
   const n = await pool.query('SELECT count(*)::int AS c FROM audit');
   assert.ok(n.rows[0].c > 20);
+});
+
+test('first-account setup creates owner and workspace with a secure session', async () => {
+  const setup = await fetch(base + '/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'owner@example.com',
+      displayName: 'Owner',
+      workspaceName: 'Close-out',
+      password: 'N!ghtly-River-824!',
+    }),
+  });
+  assert.equal(setup.status, 201);
+  const cookie = setup.headers.get('set-cookie');
+  assert.ok(cookie);
+  assert.match(cookie, /^session=/);
+  assert.match(cookie, /HttpOnly/);
+
+  const me = await fetch(base + '/api/auth/me', { headers: { Cookie: cookie.split(';')[0] } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).user.email, 'owner@example.com');
+
+  const workspaces = await fetch(base + '/api/workspaces', { headers: { Cookie: cookie.split(';')[0] } });
+  assert.equal(workspaces.status, 200);
+  assert.equal((await workspaces.json()).workspaces[0].role, 'owner');
+
+  const create = await fetch(base + '/api/workspaces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ name: 'Second workspace' }),
+  });
+  assert.equal(create.status, 201);
+
+  const logout = await fetch(base + '/api/auth/logout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+  });
+  assert.equal(logout.status, 200);
+
+  const login = await fetch(base + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'N!ghtly-River-824!' }),
+  });
+  assert.equal(login.status, 200);
+
+  const weak = await fetch(base + '/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'other@example.com',
+      displayName: 'Other',
+      workspaceName: 'Other',
+      password: 'password',
+    }),
+  });
+  assert.equal(weak.status, 400);
 });

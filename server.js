@@ -7,6 +7,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const { Pool } = require('pg');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -66,6 +67,77 @@ function clean(coll, data, creating) {
   return { data: out };
 }
 
+const PASSWORD_MIN_LENGTH = 12;
+const COMMON_PASSWORDS = new Set([
+  'password1234', 'qwertyuiop123', 'letmein12345', 'welcome12345', 'adminpassword',
+]);
+
+function parseCookies(req) {
+  const result = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const key = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (key) result[key] = decodeURIComponent(value);
+  }
+  return result;
+}
+
+function setSessionCookie(res, token, expiresAt) {
+  const parts = [
+    `session=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    `Expires=${expiresAt.toUTCString()}`,
+    'Path=/',
+  ];
+  if (process.env.NODE_ENV === 'production') parts.push('Secure');
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(res) {
+  res.append('Set-Cookie', 'session=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/');
+}
+
+function hashSecret(secret) {
+  return crypto.createHash('sha256').update(secret).digest('hex');
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [algorithm, salt, expected] = String(stored || '').split('$');
+  if (algorithm !== 'scrypt' || !salt || !expected) return false;
+  const actual = crypto.scryptSync(password, salt, 64).toString('hex');
+  const actualBuffer = Buffer.from(actual, 'hex');
+  const expectedBuffer = Buffer.from(expected, 'hex');
+  return actualBuffer.length === expectedBuffer.length &&
+    crypto.timingSafeEqual(actualBuffer, expectedBuffer);
+}
+
+function validatePassword(password, email) {
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH) {
+    return 'Use at least 12 characters.';
+  }
+  const normalized = password.toLowerCase();
+  const emailName = String(email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9]/gi, '');
+  if (COMMON_PASSWORDS.has(normalized)) return 'Choose a less common password.';
+  if (/(.)\1{3}/.test(normalized)) return 'Do not repeat the same character.';
+  const sequences = ['0123456789', 'abcdefghijklmnopqrstuvwxyz', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+  if (sequences.some((sequence) => normalized.includes(sequence))) {
+    return 'Do not use a simple sequence.';
+  }
+  if (emailName.length >= 3 && normalized.includes(emailName)) {
+    return 'Do not include your email name.';
+  }
+  return null;
+}
+
 /* ---------- database ---------- */
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS docs (
@@ -106,6 +178,34 @@ function makePool() {
 
 async function migrate(pool) {
   await pool.query(SCHEMA_SQL);
+  const migrationDir = path.join(__dirname, 'migrations');
+  if (!fs.existsSync(migrationDir)) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        name text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    const names = fs.readdirSync(migrationDir)
+      .filter((name) => /^\d+.*\.sql$/.test(name))
+      .sort();
+    for (const name of names) {
+      const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name=$1', [name]);
+      if (applied.rowCount) continue;
+      const sql = fs.readFileSync(path.join(migrationDir, name), 'utf8');
+      await client.query(sql);
+      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function removePlaceholderTasks(pool) {
@@ -167,6 +267,306 @@ function createApp(pool) {
     next();
   });
   app.use(express.json({ limit: '64kb' }));
+
+  const signInAttempts = new Map();
+  const registrationAttempts = new Map();
+
+  function clientAddress(req) {
+    const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return forwarded || req.ip || 'unknown';
+  }
+
+  function rateLimited(map, key, limit, windowMs) {
+    const now = Date.now();
+    const recent = (map.get(key) || []).filter((at) => now - at < windowMs);
+    recent.push(now);
+    map.set(key, recent);
+    return recent.length > limit;
+  }
+
+  async function loadSession(req) {
+    const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (bearer) {
+      req.apiToken = bearer[1];
+      req.user = null;
+      req.authMethod = 'token';
+      return;
+    }
+    const cookie = parseCookies(req).session;
+    if (!cookie) return;
+    try {
+      const { rows } = await pool.query(`
+        SELECT s.id, s.expires_at, s.last_seen_at, u.id AS user_id, u.email, u.display_name
+        FROM sessions s
+        JOIN users u ON u.id=s.user_id
+        WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()
+      `, [hashSecret(cookie)]);
+      if (!rows.length) return;
+      req.user = { id: rows[0].user_id, email: rows[0].email, displayName: rows[0].display_name };
+      req.sessionId = rows[0].id;
+      req.authMethod = 'cookie';
+    } catch (error) {
+      // Before first migration, legacy unauthenticated operation remains available.
+    }
+  }
+
+  app.use(async (req, res, next) => {
+    await loadSession(req);
+    next();
+  });
+
+  const cookieWriteAllowed = (req, res, next) => {
+    if (req.authMethod === 'token') return next();
+    if (req.authMethod !== 'cookie') return next();
+    const origin = req.get('origin');
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      if (!req.headers['content-type'] || !/^application\/json(?:;|$)/i.test(req.headers['content-type'])) {
+        return res.status(415).json({ error: 'JSON required.' });
+      }
+      if (origin) {
+        const host = req.get('host');
+        let originHost = '';
+        try { originHost = new URL(origin).host; } catch (_) { return res.status(403).json({ error: 'Request origin is not allowed.' }); }
+        if (originHost !== host) return res.status(403).json({ error: 'Request origin is not allowed.' });
+      }
+    }
+    next();
+  };
+  app.use(cookieWriteAllowed);
+
+  app.get('/api/auth/status', async (req, res) => {
+    try {
+      const { rows } = await pool.query('SELECT count(*)::int AS count FROM users');
+      res.json({ setupRequired: rows[0].count === 0 });
+    } catch (error) {
+      res.status(503).json({ error: 'Authentication is not ready.' });
+    }
+  });
+
+  app.post('/api/auth/setup', async (req, res) => {
+    const address = clientAddress(req);
+    if (rateLimited(registrationAttempts, address, 20, 60 * 60 * 1000)) {
+      res.set('Retry-After', '3600');
+      return res.status(429).json({ error: 'Too many sign-up attempts.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+    const workspaceName = typeof req.body?.workspaceName === 'string' ? req.body.workspaceName.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!displayName || displayName.length > 80) return res.status(400).json({ error: 'Enter a display name of 1-80 characters.' });
+    if (!workspaceName || workspaceName.length > 80) return res.status(400).json({ error: 'Enter a workspace name of 1-80 characters.' });
+    const passwordError = validatePassword(password, email);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query('SELECT 1 FROM users LIMIT 1');
+      if (existing.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Initial setup is already complete.' });
+      }
+      const userResult = await client.query(
+        'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id,email,display_name',
+        [email, displayName, hashPassword(password)],
+      );
+      const workspaceResult = await client.query(
+        'INSERT INTO workspaces (name,timezone) VALUES ($1,$2) RETURNING id,name,timezone',
+        [workspaceName, 'Africa/Lagos'],
+      );
+      const user = userResult.rows[0];
+      const workspace = workspaceResult.rows[0];
+      await client.query(
+        'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+        [workspace.id, user.id, 'owner'],
+      );
+      await client.query(
+        'INSERT INTO notification_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
+        [user.id],
+      );
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await client.query(
+        'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+        [user.id, hashSecret(token), expiresAt],
+      );
+      await client.query('COMMIT');
+      setSessionCookie(res, token, expiresAt);
+      return res.status(201).json({
+        user: { id: user.id, email: user.email, displayName: user.display_name },
+        workspace: { id: workspace.id, name: workspace.name, timezone: workspace.timezone, role: 'owner' },
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.code === '23505') return res.status(409).json({ error: 'That account already exists.' });
+      console.error(error);
+      return res.status(500).json({ error: 'Could not complete setup.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const address = clientAddress(req);
+    if (rateLimited(signInAttempts, address, 10, 15 * 60 * 1000)) {
+      res.set('Retry-After', '900');
+      return res.status(429).json({ error: 'Too many sign-in attempts.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const result = await pool.query(
+      'SELECT id,email,display_name,password_hash FROM users WHERE email=$1',
+      [email],
+    );
+    const user = result.rows[0];
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ error: 'Email or password is incorrect.' });
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await pool.query(
+      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+      [user.id, hashSecret(token), expiresAt],
+    );
+    setSessionCookie(res, token, expiresAt);
+    return res.json({ user: { id: user.id, email: user.email, displayName: user.display_name } });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    if (req.sessionId) {
+      await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [req.sessionId]);
+    }
+    clearSessionCookie(res);
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: 'Sign in to continue.' });
+    res.json({ user: req.user });
+  });
+
+  function requireUser(req, res, next) {
+    if (!req.user) return res.status(401).json({ error: 'Sign in to continue.' });
+    next();
+  }
+
+  async function workspaceMembership(pool, workspaceId, userId) {
+    const { rows } = await pool.query(
+      'SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+      [workspaceId, userId],
+    );
+    return rows[0] || null;
+  }
+
+  app.get('/api/workspaces', requireUser, async (req, res) => {
+    const { rows } = await pool.query(`
+      SELECT w.id,w.name,w.timezone,wm.role
+      FROM workspaces w
+      JOIN workspace_members wm ON wm.workspace_id=w.id
+      WHERE wm.user_id=$1 AND w.deleted_at IS NULL
+      ORDER BY w.created_at,w.id
+    `, [req.user.id]);
+    res.json({
+      workspaces: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        timezone: row.timezone,
+        role: row.role,
+      })),
+    });
+  });
+
+  app.post('/api/workspaces', requireUser, async (req, res) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!name || name.length > 80) return res.status(400).json({ error: 'Enter a workspace name of 1-80 characters.' });
+    const memberships = await pool.query(
+      `SELECT role FROM workspace_members wm
+       JOIN workspaces w ON w.id=wm.workspace_id
+       WHERE wm.user_id=$1 AND w.deleted_at IS NULL`,
+      [req.user.id],
+    );
+    if (!memberships.rows.some((row) => row.role === 'admin' || row.role === 'owner')) {
+      return res.status(403).json({ error: 'Only an Admin or Owner can create a workspace.' });
+    }
+    const timezone = typeof req.body?.timezone === 'string' && req.body.timezone === 'Africa/Lagos'
+      ? 'Africa/Lagos'
+      : 'Africa/Lagos';
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const created = await client.query(
+        'INSERT INTO workspaces (name,timezone) VALUES ($1,$2) RETURNING id,name,timezone',
+        [name, timezone],
+      );
+      await client.query(
+        'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+        [created.rows[0].id, req.user.id, 'owner'],
+      );
+      await client.query('COMMIT');
+      const workspace = created.rows[0];
+      res.status(201).json({
+        workspace: { id: workspace.id, name: workspace.name, timezone: workspace.timezone, role: 'owner' },
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      console.error(error);
+      res.status(500).json({ error: 'Could not create the workspace.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.delete('/api/workspaces/:id', requireUser, async (req, res) => {
+    const workspaceId = req.params.id;
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership || !['admin','owner'].includes(membership.role)) {
+      return res.status(404).json({ error: 'That workspace was not found.' });
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name : '';
+    const workspaceResult = await pool.query(
+      'SELECT id,name,deleted_at FROM workspaces WHERE id=$1',
+      [workspaceId],
+    );
+    const workspace = workspaceResult.rows[0];
+    if (!workspace || workspace.deleted_at) return res.status(404).json({ error: 'That workspace was not found.' });
+    if (name !== workspace.name) return res.status(400).json({ error: 'Type the exact workspace name to delete it.' });
+    await pool.query(
+      `UPDATE workspaces
+       SET deleted_at=now(), purge_at=now()+interval '14 days', updated_at=now()
+       WHERE id=$1`,
+      [workspaceId],
+    );
+    await pool.query(
+      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [workspaceId, req.user.id, req.user.displayName, 'delete', 'workspace', workspaceId,
+        JSON.stringify({ name: workspace.name })],
+    );
+    return res.json({ ok: true, restoreBefore: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString() });
+  });
+
+  app.post('/api/workspaces/:id/restore', requireUser, async (req, res) => {
+    const workspaceId = req.params.id;
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership || membership.role !== 'owner') {
+      return res.status(404).json({ error: 'That workspace was not found.' });
+    }
+    const restored = await pool.query(
+      `UPDATE workspaces
+       SET deleted_at=NULL,purge_at=NULL,updated_at=now()
+       WHERE id=$1 AND deleted_at IS NOT NULL AND purge_at > now()
+       RETURNING id,name,timezone`,
+      [workspaceId],
+    );
+    if (!restored.rowCount) return res.status(404).json({ error: 'That workspace cannot be restored.' });
+    await pool.query(
+      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [workspaceId, req.user.id, req.user.displayName, 'restore', 'workspace', workspaceId],
+    );
+    return res.json({ workspace: restored.rows[0] });
+  });
 
   app.get('/healthz', async (req, res) => {
     try { await pool.query('SELECT 1'); res.json({ ok: true }); }
