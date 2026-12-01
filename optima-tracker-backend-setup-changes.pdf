@@ -1,0 +1,289 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R 12 0 R 14 0 R 16 0 R] /Count 6 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Length 2793 >>
+stream
+q 0.050 0.070 0.100 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 12 540 re f Q
+BT /F2 12 Tf 0.820 0.880 0.780 rg 1 0 0 1 58 486 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 11 Tf 0.530 0.740 0.150 rg 1 0 0 1 58 433 Tm (BACKEND SETUP  /  CHANGE SUMMARY) Tj ET
+BT /F2 43 Tf 1.000 1.000 1.000 rg 1 0 0 1 58 353 Tm (What changed) Tj ET
+BT /F2 43 Tf 1.000 1.000 1.000 rg 1 0 0 1 58 303 Tm (when we prepared) Tj ET
+BT /F2 43 Tf 1.000 1.000 1.000 rg 1 0 0 1 58 253 Tm (the backend?) Tj ET
+BT /F1 17 Tf 0.790 0.820 0.840 rg 1 0 0 1 61 202 Tm (A factual before-and-after record of the local setup) Tj ET
+BT /F1 17 Tf 0.790 0.820 0.840 rg 1 0 0 1 61 177 Tm (actions, what was already running, and what changed on) Tj ET
+BT /F1 17 Tf 0.790 0.820 0.840 rg 1 0 0 1 61 152 Tm (disk.) Tj ET
+q 0.170 0.220 0.200 rg 61 90 161 25 re f Q
+BT /F2 11 Tf 0.780 0.910 0.590 rg 1 0 0 1 71 99 Tm (17 NOVEMBER 2026) Tj ET
+q 0.100 0.130 0.160 rg 0.200 0.240 0.260 RG 1 w 641 95 263 372 re B Q
+BT /F2 10 Tf 0.700 0.750 0.770 rg 1 0 0 1 665 431 Tm (OUTCOME) Tj ET
+BT /F2 20 Tf 1.000 1.000 1.000 rg 1 0 0 1 665 389 Tm (No code edits) Tj ET
+q 0.240 0.280 0.300 RG 1 w 665 375 m 878 375 l S Q
+q 0.530 0.740 0.150 rg 677.00 343.00 m 677.00 345.21 675.21 347.00 673.00 347.00 c 670.79 347.00 669.00 345.21 669.00 343.00 c 669.00 340.79 670.79 339.00 673.00 339.00 c 675.21 339.00 677.00 340.79 677.00 343.00 c f Q
+BT /F1 12 Tf 0.770 0.800 0.810 rg 1 0 0 1 689 338 Tm (PostgreSQL) Tj ET
+BT /F2 10 Tf 1.000 1.000 1.000 rg 1 0 0 1 689 323 Tm (Already running) Tj ET
+q 0.220 0.480 0.780 rg 677.00 294.00 m 677.00 296.21 675.21 298.00 673.00 298.00 c 670.79 298.00 669.00 296.21 669.00 294.00 c 669.00 291.79 670.79 290.00 673.00 290.00 c 675.21 290.00 677.00 291.79 677.00 294.00 c f Q
+BT /F1 12 Tf 0.770 0.800 0.810 rg 1 0 0 1 689 289 Tm (App database) Tj ET
+BT /F2 10 Tf 1.000 1.000 1.000 rg 1 0 0 1 689 274 Tm (Already existed) Tj ET
+q 0.530 0.740 0.150 rg 677.00 245.00 m 677.00 247.21 675.21 249.00 673.00 249.00 c 670.79 249.00 669.00 247.21 669.00 245.00 c 669.00 242.79 670.79 241.00 673.00 241.00 c 675.21 241.00 677.00 242.79 677.00 245.00 c f Q
+BT /F1 12 Tf 0.770 0.800 0.810 rg 1 0 0 1 689 240 Tm (Production build) Tj ET
+BT /F2 10 Tf 1.000 1.000 1.000 rg 1 0 0 1 689 225 Tm (Passed) Tj ET
+q 0.790 0.480 0.080 rg 677.00 196.00 m 677.00 198.21 675.21 200.00 673.00 200.00 c 670.79 200.00 669.00 198.21 669.00 196.00 c 669.00 193.79 670.79 192.00 673.00 192.00 c 675.21 192.00 677.00 193.79 677.00 196.00 c f Q
+BT /F1 12 Tf 0.770 0.800 0.810 rg 1 0 0 1 689 191 Tm (Port 3000) Tj ET
+BT /F2 10 Tf 1.000 1.000 1.000 rg 1 0 0 1 689 176 Tm (Already occupied) Tj ET
+BT /F1 11 Tf 0.610 0.670 0.680 rg 1 0 0 1 61 50 Tm (Prepared after backend setup verification) Tj ET
+BT /F2 10 Tf 0.610 0.670 0.680 rg 1 0 0 1 835 51 Tm (01 / 06) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 4053 >>
+stream
+q 0.970 0.980 0.960 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 9 540 re f Q
+BT /F2 11 Tf 0.090 0.130 0.180 rg 1 0 0 1 48 504 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 10 Tf 0.380 0.430 0.480 rg 1 0 0 1 790 504 Tm (BASELINE) Tj ET
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 50 472 Tm (BACKEND SETUP  /  02) Tj ET
+BT /F2 29 Tf 0.090 0.130 0.180 rg 1 0 0 1 50 429 Tm (Before: the backend was already in the project) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 407 Tm (The request was to run the existing backend, not to design or implement a new one.) Tj ET
+q 0.870 0.890 0.890 RG 1 w 50 44 m 910 44 l S Q
+BT /F1 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 50 23 Tm (Setup change summary  |  17 November 2026) Tj ET
+BT /F2 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 858 23 Tm (02  /  06) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 89 540 285 re B Q
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 73 340 Tm (EXISTING APPLICATION PIECES) Tj ET
+q 0.220 0.480 0.780 rg 84.00 304.00 m 84.00 306.76 81.76 309.00 79.00 309.00 c 76.24 309.00 74.00 306.76 74.00 304.00 c 74.00 301.24 76.24 299.00 79.00 299.00 c 81.76 299.00 84.00 301.24 84.00 304.00 c f Q
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 96 300 Tm (React + Vite) Tj ET
+BT /F1 11 Tf 0.380 0.430 0.480 rg 1 0 0 1 96 281 Tm (Browser interface and build tooling) Tj ET
+q 0.870 0.890 0.890 RG 2 w 79 295 m 79 256 l S Q
+q 0.470 0.340 0.700 rg 84.00 240.00 m 84.00 242.76 81.76 245.00 79.00 245.00 c 76.24 245.00 74.00 242.76 74.00 240.00 c 74.00 237.24 76.24 235.00 79.00 235.00 c 81.76 235.00 84.00 237.24 84.00 240.00 c f Q
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 96 236 Tm (Node.js + Express) Tj ET
+BT /F1 11 Tf 0.380 0.430 0.480 rg 1 0 0 1 96 217 Tm (HTTP server and JSON API in server.js) Tj ET
+q 0.870 0.890 0.890 RG 2 w 79 231 m 79 192 l S Q
+q 0.100 0.530 0.490 rg 84.00 176.00 m 84.00 178.76 81.76 181.00 79.00 181.00 c 76.24 181.00 74.00 178.76 74.00 176.00 c 74.00 173.24 76.24 171.00 79.00 171.00 c 81.76 171.00 84.00 173.24 84.00 176.00 c f Q
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 96 172 Tm (PostgreSQL + pg) Tj ET
+BT /F1 11 Tf 0.380 0.430 0.480 rg 1 0 0 1 96 153 Tm (Persistent task, subtask and audit data) Tj ET
+q 0.940 0.960 0.910 rg 0.870 0.910 0.830 RG 1 w 620 89 290 285 re B Q
+BT /F2 10 Tf 0.380 0.560 0.130 rg 1 0 0 1 643 340 Tm (PROJECT ALREADY INCLUDED) Tj ET
+q 0.530 0.740 0.150 rg 650.00 303.00 m 650.00 304.66 648.66 306.00 647.00 306.00 c 645.34 306.00 644.00 304.66 644.00 303.00 c 644.00 301.34 645.34 300.00 647.00 300.00 c 648.66 300.00 650.00 301.34 650.00 303.00 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 299.0 Tm (An npm start script for server.js.) Tj ET
+q 0.530 0.740 0.150 rg 650.00 275.96 m 650.00 277.62 648.66 278.96 647.00 278.96 c 645.34 278.96 644.00 277.62 644.00 275.96 c 644.00 274.30 645.34 272.96 647.00 272.96 c 648.66 272.96 650.00 274.30 650.00 275.96 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 271.96 Tm (Express and PostgreSQL driver) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 254.91999999999996 Tm (dependencies.) Tj ET
+q 0.530 0.740 0.150 rg 650.00 231.88 m 650.00 233.54 648.66 234.88 647.00 234.88 c 645.34 234.88 644.00 233.54 644.00 231.88 c 644.00 230.22 645.34 228.88 647.00 228.88 c 648.66 228.88 650.00 230.22 650.00 231.88 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 227.88 Tm (A package lockfile and README) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 210.83999999999997 Tm (local-run instructions.) Tj ET
+q 0.530 0.740 0.150 rg 650.00 187.80 m 650.00 189.46 648.66 190.80 647.00 190.80 c 645.34 190.80 644.00 189.46 644.00 187.80 c 644.00 186.14 645.34 184.80 647.00 184.80 c 648.66 184.80 650.00 186.14 650.00 187.80 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 183.8 Tm (The server's migration, seed,) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 660 166.76 Tm (health-check and API logic.) Tj ET
+q 0.050 0.070 0.100 rg 50 54 860 22 re f Q
+BT /F2 10 Tf 1.000 1.000 1.000 rg 1 0 0 1 66 62 Tm (The work here was environment setup and verification; no application feature was added.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 2704 >>
+stream
+q 0.970 0.980 0.960 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 9 540 re f Q
+BT /F2 11 Tf 0.090 0.130 0.180 rg 1 0 0 1 48 504 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 10 Tf 0.380 0.430 0.480 rg 1 0 0 1 790 504 Tm (SETUP) Tj ET
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 50 472 Tm (BACKEND SETUP  /  03) Tj ET
+BT /F2 29 Tf 0.090 0.130 0.180 rg 1 0 0 1 50 429 Tm (Setup actions and observed results) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 407 Tm (We checked the local prerequisites, preserved the existing database, installed the lockfile dependencies and built the) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 389 Tm (app.) Tj ET
+q 0.870 0.890 0.890 RG 1 w 50 44 m 910 44 l S Q
+BT /F1 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 50 23 Tm (Setup change summary  |  17 November 2026) Tj ET
+BT /F2 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 858 23 Tm (03  /  06) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 311 860 60 re B Q
+q 0.920 0.960 0.830 rg 68 329 43 25 re f Q
+BT /F2 11 Tf 0.530 0.740 0.150 rg 1 0 0 1 78 338 Tm (01) Tj ET
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 128 344 Tm (Tools) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 250 347 Tm (Node v26.13.1 and PostgreSQL 18.7 were present. Node meets the project's >=20 requirement.) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 240 860 60 re B Q
+q 0.920 0.960 0.830 rg 68 258 43 25 re f Q
+BT /F2 11 Tf 0.220 0.480 0.780 rg 1 0 0 1 78 267 Tm (02) Tj ET
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 128 273 Tm (Database) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 250 276 Tm (PostgreSQL service was already started; the optima database already existed, so it was not) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 250 260 Tm (recreated.) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 169 860 60 re B Q
+q 0.920 0.960 0.830 rg 68 187 43 25 re f Q
+BT /F2 11 Tf 0.470 0.340 0.700 rg 1 0 0 1 78 196 Tm (03) Tj ET
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 128 202 Tm (Dependencies) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 250 205 Tm (npm ci completed and installed 163 packages from the existing package lock.) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 98 860 60 re B Q
+q 0.920 0.960 0.830 rg 68 116 43 25 re f Q
+BT /F2 11 Tf 0.100 0.530 0.490 rg 1 0 0 1 78 125 Tm (04) Tj ET
+BT /F2 14 Tf 0.090 0.130 0.180 rg 1 0 0 1 128 131 Tm (Build) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 250 134 Tm (npm run build passed and generated the production frontend in dist/.) Tj ET
+q 0.990 0.950 0.910 rg 0.950 0.870 0.770 RG 1 w 50 49 860 25 re B Q
+BT /F2 10 Tf 0.090 0.130 0.180 rg 1 0 0 1 66 59 Tm (npm ci reported 4 audit advisories: 1 moderate and 3 high. No dependency updates were applied.) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 2634 >>
+stream
+q 0.970 0.980 0.960 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 9 540 re f Q
+BT /F2 11 Tf 0.090 0.130 0.180 rg 1 0 0 1 48 504 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 10 Tf 0.380 0.430 0.480 rg 1 0 0 1 790 504 Tm (RUNTIME) Tj ET
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 50 472 Tm (BACKEND SETUP  /  04) Tj ET
+BT /F2 29 Tf 0.090 0.130 0.180 rg 1 0 0 1 50 429 Tm (Port 3000 revealed an existing server) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 407 Tm (Starting a second copy failed because the port was already in use. Inspection confirmed the listener belongs to this) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 389 Tm (project.) Tj ET
+q 0.870 0.890 0.890 RG 1 w 50 44 m 910 44 l S Q
+BT /F1 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 50 23 Tm (Setup change summary  |  17 November 2026) Tj ET
+BT /F2 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 858 23 Tm (04  /  06) Tj ET
+q 0.050 0.070 0.100 rg 0.050 0.070 0.100 RG 1 w 50 88 405 283 re B Q
+BT /F2 10 Tf 0.730 0.870 0.480 rg 1 0 0 1 74 336 Tm (SECOND START ATTEMPT) Tj ET
+BT /F2 28 Tf 1.000 1.000 1.000 rg 1 0 0 1 74 287 Tm (EADDRINUSE) Tj ET
+BT /F1 13 Tf 0.790 0.820 0.840 rg 1 0 0 1 74 258 Tm (npm start could not bind to 0.0.0.0:3000 because) Tj ET
+BT /F1 13 Tf 0.790 0.820 0.840 rg 1 0 0 1 74 239 Tm (another process was already listening there.) Tj ET
+q 0.120 0.160 0.180 rg 74 130 346 55 re f Q
+BT /F2 13 Tf 1.000 1.000 1.000 rg 1 0 0 1 89 161 Tm (18020   node server.js) Tj ET
+BT /F1 10 Tf 0.720 0.780 0.790 rg 1 0 0 1 89 142 Tm (Working directory: optima-tracker) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 485 88 425 283 re B Q
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 509 336 Tm (VERIFICATION RESULTS) Tj ET
+BT /F2 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 509 296 Tm (/healthz) Tj ET
+q 0.920 0.960 0.830 rg 675 287 205 25 re f Q
+BT /F2 11 Tf 0.530 0.740 0.150 rg 1 0 0 1 685 296 Tm ({"ok":true}) Tj ET
+q 0.870 0.890 0.890 RG 1 w 509 274 m 886 274 l S Q
+BT /F2 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 509 245 Tm (GET /) Tj ET
+q 0.930 0.950 0.960 rg 675 236 205 25 re f Q
+BT /F2 11 Tf 0.220 0.480 0.780 rg 1 0 0 1 685 245 Tm (HTTP 200) Tj ET
+q 0.870 0.890 0.890 RG 1 w 509 223 m 886 223 l S Q
+BT /F2 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 509 194 Tm (/api/sync) Tj ET
+q 0.930 0.950 0.960 rg 675 185 205 25 re f Q
+BT /F2 11 Tf 0.100 0.530 0.490 rg 1 0 0 1 685 194 Tm (4 tasks; 0 subtasks) Tj ET
+q 0.870 0.890 0.890 RG 1 w 509 172 m 886 172 l S Q
+BT /F1 11 Tf 0.380 0.430 0.480 rg 1 0 0 1 509 134 Tm (The failed duplicate process exited; the pre-existing app) Tj ET
+BT /F1 11 Tf 0.380 0.430 0.480 rg 1 0 0 1 509 118 Tm (server remained available and healthy at localhost:3000.) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 11 0 R >>
+endobj
+13 0 obj
+<< /Length 3983 >>
+stream
+q 0.970 0.980 0.960 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 9 540 re f Q
+BT /F2 11 Tf 0.090 0.130 0.180 rg 1 0 0 1 48 504 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 10 Tf 0.380 0.430 0.480 rg 1 0 0 1 790 504 Tm (PROJECT DELTA) Tj ET
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 50 472 Tm (BACKEND SETUP  /  05) Tj ET
+BT /F2 29 Tf 0.090 0.130 0.180 rg 1 0 0 1 50 429 Tm (On disk: setup outputs, no source edits) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 407 Tm (Git and the project ignore rules distinguish generated local setup files from tracked application code.) Tj ET
+q 0.870 0.890 0.890 RG 1 w 50 44 m 910 44 l S Q
+BT /F1 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 50 23 Tm (Setup change summary  |  17 November 2026) Tj ET
+BT /F2 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 858 23 Tm (05  /  06) Tj ET
+q 1.000 1.000 1.000 rg 0.870 0.890 0.890 RG 1 w 50 94 405 278 re B Q
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 73 337 Tm (NO TRACKED SOURCE CHANGES) Tj ET
+BT /F2 15 Tf 0.090 0.130 0.180 rg 1 0 0 1 73 299 Tm (Application code) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 275 Tm (No edits were made to server.js, the React source,) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 257 Tm (package.json, package-lock.json, or project) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 239 Tm (configuration.) Tj ET
+BT /F2 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 73 197 Tm (Git status before this report) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 173 Tm (The main branch matched origin/main. The previously) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 155 Tm (created overview PDF was untracked; setup did not) Tj ET
+BT /F1 12 Tf 0.380 0.430 0.480 rg 1 0 0 1 73 137 Tm (change tracked files.) Tj ET
+q 0.940 0.960 0.910 rg 0.870 0.910 0.830 RG 1 w 485 94 425 278 re B Q
+BT /F2 10 Tf 0.380 0.560 0.130 rg 1 0 0 1 509 337 Tm (GENERATED OR LOCAL STATE) Tj ET
+q 0.530 0.740 0.150 rg 516.00 301.00 m 516.00 302.66 514.66 304.00 513.00 304.00 c 511.34 304.00 510.00 302.66 510.00 301.00 c 510.00 299.34 511.34 298.00 513.00 298.00 c 514.66 298.00 516.00 299.34 516.00 301.00 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 297.0 Tm (node_modules/ was populated by npm ci; it is ignored by) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 279.96000000000004 Tm (Git.) Tj ET
+q 0.530 0.740 0.150 rg 516.00 257.92 m 516.00 259.58 514.66 260.92 513.00 260.92 c 511.34 260.92 510.00 259.58 510.00 257.92 c 510.00 256.26 511.34 254.92 513.00 254.92 c 514.66 254.92 516.00 256.26 516.00 257.92 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 253.92000000000002 Tm (dist/ was produced by the successful build; it is) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 236.88 Tm (ignored by Git.) Tj ET
+q 0.530 0.740 0.150 rg 516.00 214.84 m 516.00 216.50 514.66 217.84 513.00 217.84 c 511.34 217.84 510.00 216.50 510.00 214.84 c 510.00 213.18 511.34 211.84 513.00 211.84 c 514.66 211.84 516.00 213.18 516.00 214.84 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 210.84000000000003 Tm (PostgreSQL and the optima database were already) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 193.8 Tm (present.) Tj ET
+q 0.530 0.740 0.150 rg 516.00 171.76 m 516.00 173.42 514.66 174.76 513.00 174.76 c 511.34 174.76 510.00 173.42 510.00 171.76 c 510.00 170.10 511.34 168.76 513.00 168.76 c 514.66 168.76 516.00 170.10 516.00 171.76 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 167.76000000000005 Tm (No task create, update or delete operation was) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 150.72000000000003 Tm (performed.) Tj ET
+q 0.530 0.740 0.150 rg 516.00 128.68 m 516.00 130.34 514.66 131.68 513.00 131.68 c 511.34 131.68 510.00 130.34 510.00 128.68 c 510.00 127.02 511.34 125.68 513.00 125.68 c 514.66 125.68 516.00 127.02 516.00 128.68 c f Q
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 124.68000000000006 Tm (This change-summary PDF is a new, untracked) Tj ET
+BT /F1 12 Tf 0.090 0.130 0.180 rg 1 0 0 1 526 107.64000000000004 Tm (deliverable.) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 13 0 R >>
+endobj
+15 0 obj
+<< /Length 2360 >>
+stream
+q 0.970 0.980 0.960 rg 0 0 960 540 re f Q
+q 0.530 0.740 0.150 rg 0 0 9 540 re f Q
+BT /F2 11 Tf 0.090 0.130 0.180 rg 1 0 0 1 48 504 Tm (OPTIMA CLOSE-OUT) Tj ET
+BT /F2 10 Tf 0.380 0.430 0.480 rg 1 0 0 1 790 504 Tm (NOW) Tj ET
+BT /F2 10 Tf 0.530 0.740 0.150 rg 1 0 0 1 50 472 Tm (BACKEND SETUP  /  06) Tj ET
+BT /F2 29 Tf 0.090 0.130 0.180 rg 1 0 0 1 50 429 Tm (Current state and practical next steps) Tj ET
+BT /F1 13 Tf 0.380 0.430 0.480 rg 1 0 0 1 51 407 Tm (The local app is available now. Avoid starting another copy on port 3000 while the current server is serving requests.) Tj ET
+q 0.870 0.890 0.890 RG 1 w 50 44 m 910 44 l S Q
+BT /F1 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 50 23 Tm (Setup change summary  |  17 November 2026) Tj ET
+BT /F2 9 Tf 0.380 0.430 0.480 rg 1 0 0 1 858 23 Tm (06  /  06) Tj ET
+q 0.050 0.070 0.100 rg 0.050 0.070 0.100 RG 1 w 50 86 450 286 re B Q
+BT /F2 10 Tf 0.730 0.870 0.480 rg 1 0 0 1 74 337 Tm (OPEN THE RUNNING APP) Tj ET
+BT /F2 23 Tf 1.000 1.000 1.000 rg 1 0 0 1 74 288 Tm (http://localhost:3000) Tj ET
+BT /F2 12 Tf 0.760 0.810 0.820 rg 1 0 0 1 74 242 Tm (Check server health) Tj ET
+q 0.120 0.160 0.180 rg 74 193 399 38 re f Q
+BT /F1 12 Tf 1.000 1.000 1.000 rg 1 0 0 1 88 208 Tm (curl http://localhost:3000/healthz) Tj ET
+BT /F2 12 Tf 0.760 0.810 0.820 rg 1 0 0 1 74 159 Tm (Check which process owns the port) Tj ET
+q 0.120 0.160 0.180 rg 74 110 399 38 re f Q
+BT /F1 11 Tf 1.000 1.000 1.000 rg 1 0 0 1 88 126 Tm (lsof -nP -iTCP:3000 -sTCP:LISTEN) Tj ET
+q 0.990 0.940 0.930 rg 0.940 0.830 0.810 RG 1 w 530 86 380 286 re B Q
+BT /F2 10 Tf 0.720 0.250 0.220 rg 1 0 0 1 554 337 Tm (ACCESS REMINDER) Tj ET
+BT /F2 18 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 297 Tm (The API has no sign-in.) Tj ET
+BT /F1 13 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 267 Tm (The server binds to all network interfaces) Tj ET
+BT /F1 13 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 247 Tm (\(0.0.0.0\), not only localhost. Anyone who can) Tj ET
+BT /F1 13 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 227 Tm (reach it can read and change tracker data. Keep) Tj ET
+BT /F1 13 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 207 Tm (it on a trusted network; do not use) Tj ET
+BT /F1 13 Tf 0.090 0.130 0.180 rg 1 0 0 1 554 187 Tm (confidential data without access controls.) Tj ET
+q 0.920 0.960 0.830 rg 554 119 164 25 re f Q
+BT /F2 11 Tf 0.380 0.560 0.130 rg 1 0 0 1 564 128 Tm (SERVER HEALTH: OK) Tj ET
+endstream
+endobj
+16 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 15 0 R >>
+endobj
+xref
+0 17
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000155 00000 n 
+0000000252 00000 n 
+0000000354 00000 n 
+0000003199 00000 n 
+0000003335 00000 n 
+0000007440 00000 n 
+0000007576 00000 n 
+0000010332 00000 n 
+0000010469 00000 n 
+0000013156 00000 n 
+0000013294 00000 n 
+0000017330 00000 n 
+0000017468 00000 n 
+0000019881 00000 n 
+trailer
+<< /Size 17 /Root 1 0 R >>
+startxref
+20019
+%%EOF
