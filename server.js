@@ -451,6 +451,17 @@ function createApp(pool) {
     next();
   }
 
+  async function requireAppUser(req, res, next) {
+    if (req.user) return next();
+    try {
+      const { rows } = await pool.query('SELECT count(*)::int AS count FROM users');
+      if (rows[0].count > 0) return res.status(401).json({ error: 'Sign in to continue.' });
+      return next();
+    } catch (error) {
+      return next();
+    }
+  }
+
   async function workspaceMembership(pool, workspaceId, userId) {
     const { rows } = await pool.query(
       'SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
@@ -710,7 +721,7 @@ function createApp(pool) {
     next();
   };
 
-  app.get('/api/sync', async (req, res) => {
+  app.get('/api/sync', requireAppUser, async (req, res) => {
     try {
       const { rows: m } = await pool.query("SELECT v FROM meta WHERE k='rev'");
       const rev = Number(m[0].v);
@@ -726,7 +737,7 @@ function createApp(pool) {
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load.' }); }
   });
 
-  app.post('/api/options/:kind', requireJson, async (req, res) => {
+  app.post('/api/options/:kind', requireAppUser, requireJson, async (req, res) => {
     const { kind } = req.params;
     const option = OPTION_TYPES[kind];
     if (!option) return res.status(404).json({ error: 'Unknown option list.' });
@@ -759,7 +770,7 @@ function createApp(pool) {
     }
   });
 
-  app.delete('/api/options/:kind/:name', async (req, res) => {
+  app.delete('/api/options/:kind/:name', requireAppUser, async (req, res) => {
     const { kind } = req.params;
     const option = OPTION_TYPES[kind];
     if (!option) return res.status(404).json({ error: 'Unknown option list.' });
@@ -803,7 +814,7 @@ function createApp(pool) {
     }
   });
 
-  app.post('/api/:coll', collOk, requireJson, async (req, res) => {
+  app.post('/api/:coll', requireAppUser, collOk, requireJson, async (req, res) => {
     const { coll } = req.params;
     const v = clean(coll, req.body && req.body.data, true);
     if (v.error) return res.status(400).json({ error: v.error });
@@ -825,7 +836,7 @@ function createApp(pool) {
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not save.' }); }
   });
 
-  app.patch('/api/:coll/:id', collOk, requireJson, async (req, res) => {
+  app.patch('/api/:coll/:id', requireAppUser, collOk, requireJson, async (req, res) => {
     const { coll, id } = req.params;
     const v = clean(coll, req.body && req.body.data, false);
     if (v.error) return res.status(400).json({ error: v.error });
@@ -843,7 +854,7 @@ function createApp(pool) {
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not save.' }); }
   });
 
-  app.delete('/api/:coll/:id', collOk, requireJson, async (req, res) => {
+  app.delete('/api/:coll/:id', requireAppUser, collOk, requireJson, async (req, res) => {
     const { coll, id } = req.params;
     try {
       const out = await write(pool, async (c) => {

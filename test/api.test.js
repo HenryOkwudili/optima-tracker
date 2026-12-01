@@ -187,6 +187,9 @@ test('first-account setup creates owner and workspace with a secure session', as
   assert.equal(me.status, 200);
   assert.equal((await me.json()).user.email, 'owner@example.com');
 
+  const anonymousSync = await fetch(base + '/api/sync');
+  assert.equal(anonymousSync.status, 401);
+
   const workspaces = await fetch(base + '/api/workspaces', { headers: { Cookie: cookie.split(';')[0] } });
   assert.equal(workspaces.status, 200);
   assert.equal((await workspaces.json()).workspaces[0].role, 'owner');
