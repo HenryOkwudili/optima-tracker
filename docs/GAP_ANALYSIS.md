@@ -56,7 +56,7 @@ Generated 1 December 2026 from `docs/BRD.md` and `docs/requirements.csv`. “Div
 | FR-TSK-12 | Planned | Missing | No matching richer task implementation | Implement per BRD acceptance criteria | Phase 2 | L |
 | FR-TSK-13 | Planned | Missing | No matching richer task implementation | Implement per BRD acceptance criteria | Phase 2 | L |
 | FR-TSK-14 | Planned | Missing | No matching richer task implementation | Implement per BRD acceptance criteria | Phase 2 | L |
-| FR-TSK-15 | Planned | Missing | No matching richer task implementation | Implement per BRD acceptance criteria | Phase 2 | L |
+| FR-TSK-15 | Planned | Partial | migration 002 adds deleted/purge timestamps; delete hides task/subtasks and restore brings them back | Add purge worker and Admin/person-who-deleted restore permissions | Phase 1 | M |
 | FR-TSK-16 | Planned | Missing | No matching richer task implementation | Implement per BRD acceptance criteria | Phase 2 | L |
 | FR-REL-01 | Built | Partial | TaskDialog.jsx and server.js implement one-level subtasks and progress UI | Missing nesting limits/relational integrity and full recurrence behavior | Phase 2 | M |
 | FR-REL-02 | Built | Missing | No relation or recurrence implementation in server.js | Implement loop-safe relations and recurrence | Phase 2 | L |

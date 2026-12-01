@@ -153,6 +153,10 @@ test('deleting a task removes its subtasks', async () => {
   await api('DELETE', '/api/tasks/' + t);
   const s = (await api('GET', '/api/sync')).json;
   assert.equal(s.subtasks.filter((x) => x.data.parent === t).length, 0);
+  assert.equal((await api('POST', '/api/tasks/' + t + '/restore')).status, 200);
+  const restored = (await api('GET', '/api/sync')).json;
+  assert.equal(restored.tasks.filter((x) => x.id === t).length, 1);
+  assert.equal(restored.subtasks.filter((x) => x.data.parent === t).length, 3);
 });
 
 test('writes are recorded anonymously in the audit table', async () => {

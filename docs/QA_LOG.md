@@ -15,3 +15,4 @@
 - Foundation migration and auth slice: PASS build and 13 real-PostgreSQL tests.
 - Verified: first-account setup, hashed-session login/logout, workspace creation, password rejection and migration bootstrap.
 - Role slice: PASS; member removal, last-owner leave protection and workspace settings were tested.
+- Trash slice: PASS; task and subtask soft-delete/restore now pass real-PostgreSQL tests.

@@ -716,7 +716,7 @@ function createApp(pool) {
       const rev = Number(m[0].v);
       if (req.query.since !== undefined && Number(req.query.since) === rev) return res.json({ rev, unchanged: true });
       const [{ rows }, { rows: settings }] = await Promise.all([
-        pool.query('SELECT coll, id, data FROM docs ORDER BY created_at, id'),
+        pool.query('SELECT coll, id, data FROM docs WHERE deleted_at IS NULL ORDER BY created_at, id'),
         pool.query('SELECT name, value FROM app_settings'),
       ]);
       const out = { rev, tasks: [], subtasks: [], workstreams: [], owners: [] };
@@ -778,7 +778,7 @@ function createApp(pool) {
           throw error;
         }
         const assigned = await c.query(
-          `SELECT id FROM docs WHERE coll='tasks' AND lower(data->>'${option.field}')=lower($1) LIMIT 1`,
+          `SELECT id FROM docs WHERE coll='tasks' AND deleted_at IS NULL AND lower(data->>'${option.field}')=lower($1) LIMIT 1`,
           [existing],
         );
         if (assigned.rowCount) {
@@ -847,19 +847,60 @@ function createApp(pool) {
     const { coll, id } = req.params;
     try {
       const out = await write(pool, async (c) => {
-        // Deleting a task takes its subtasks with it so none are left orphaned.
         let gone = 0;
         if (coll === 'tasks') {
-          const s = await c.query("DELETE FROM docs WHERE coll='subtasks' AND data->>'parent' = $1", [id]);
-          gone += s.rowCount;
+          const subtasks = await c.query(
+            `UPDATE docs SET deleted_at=now(),purge_at=now()+interval '30 days',deleted_by=NULL
+             WHERE coll='subtasks' AND data->>'parent'= $1 AND deleted_at IS NULL`,
+            [id],
+          );
+          gone += subtasks.rowCount;
         }
-        const r = await c.query('DELETE FROM docs WHERE coll=$1 AND id=$2', [coll, id]);
+        const r = await c.query(
+          `UPDATE docs SET deleted_at=now(),purge_at=now()+interval '30 days',deleted_by=NULL
+           WHERE coll=$1 AND id=$2 AND deleted_at IS NULL`,
+          [coll, id],
+        );
         gone += r.rowCount;
         if (r.rowCount) await c.query('INSERT INTO audit (who, action, coll, doc) VALUES ($1,$2,$3,$4)', ['Anonymous', 'delete', coll, id]);
         return r.rowCount;
       });
       res.json({ ok: true, existed: !!out.result, rev: out.rev });
     } catch (e) { console.error(e); res.status(500).json({ error: 'Could not delete.' }); }
+  });
+
+  app.post('/api/:coll/:id/restore', collOk, async (req, res) => {
+    const { coll, id } = req.params;
+    try {
+      const out = await write(pool, async (c) => {
+        const restored = await c.query(
+          `UPDATE docs SET deleted_at=NULL,purge_at=NULL,deleted_by=NULL
+           WHERE coll=$1 AND id=$2 AND deleted_at IS NOT NULL
+             AND purge_at > now()
+           RETURNING id`,
+          [coll, id],
+        );
+        if (coll === 'tasks' && restored.rowCount) {
+          await c.query(
+            `UPDATE docs SET deleted_at=NULL,purge_at=NULL,deleted_by=NULL
+             WHERE coll='subtasks' AND data->>'parent'= $1 AND deleted_at IS NOT NULL
+               AND purge_at > now()`,
+            [id],
+          );
+        }
+        if (!restored.rowCount) return null;
+        await c.query(
+          'INSERT INTO audit (who, action, coll, doc) VALUES ($1,$2,$3,$4)',
+          ['Anonymous', 'restore', coll, id],
+        );
+        return true;
+      });
+      if (!out.result) return res.status(404).json({ error: 'That item cannot be restored.' });
+      res.json({ ok: true, rev: out.rev });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not restore.' });
+    }
   });
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
