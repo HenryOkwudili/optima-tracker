@@ -100,6 +100,50 @@ function clearSessionCookie(res) {
   res.append('Set-Cookie', 'session=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/');
 }
 
+async function emitDomainEvent(client, { workspaceId = null, eventType, aggregateType, aggregateId, payload = {}, destination = null, uniqueKey = null }) {
+  const event = await client.query(
+    `INSERT INTO domain_events (workspace_id,event_type,aggregate_type,aggregate_id,payload)
+     VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id`,
+    [workspaceId, eventType, aggregateType, String(aggregateId), JSON.stringify(payload)],
+  );
+  if (destination) {
+    await client.query(
+      `INSERT INTO domain_outbox (event_id,destination,payload,unique_key)
+       VALUES ($1,$2,$3::jsonb,$4)`,
+      [event.rows[0].id, destination, JSON.stringify(payload), uniqueKey],
+    );
+  }
+  return event.rows[0];
+}
+
+async function claimNextJob(client, workerId) {
+  const claimed = await client.query(
+    `WITH next_job AS (
+       SELECT id FROM jobs
+       WHERE state='queued' AND run_at<=now()
+       ORDER BY run_at,id
+       FOR UPDATE SKIP LOCKED
+       LIMIT 1
+     )
+     UPDATE jobs j
+     SET state='running',locked_at=now(),locked_by=$1
+     FROM next_job
+     WHERE j.id=next_job.id
+     RETURNING j.*`,
+    [workerId],
+  );
+  return claimed.rows[0] || null;
+}
+
+async function recordAuditEvent(client, { workspaceId = null, actorId = null, actorName, action, targetType, targetId = null, detail = {} }) {
+  await client.query(
+    `INSERT INTO audit_log
+       (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
+     VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+    [workspaceId, actorId, actorName, action, targetType, targetId, JSON.stringify(detail)],
+  );
+}
+
 function hashSecret(secret) {
   return crypto.createHash('sha256').update(secret).digest('hex');
 }
@@ -507,6 +551,47 @@ function createApp(pool) {
   app.get('/api/auth/me', async (req, res) => {
     if (!req.user) return res.status(401).json({ error: 'Sign in to continue.' });
     res.json({ user: req.user });
+  });
+
+  app.get('/api/notifications/preferences', requireUser, async (req, res) => {
+    const { rows } = await pool.query(
+      'SELECT email_enabled,digest_minutes FROM notification_preferences WHERE user_id=$1',
+      [req.user.id],
+    );
+    if (!rows.length) {
+      await pool.query(
+        'INSERT INTO notification_preferences (user_id) VALUES ($1)',
+        [req.user.id],
+      );
+      return res.json({ emailEnabled: true, digestMinutes: 2 });
+    }
+    res.json({
+      emailEnabled: rows[0].email_enabled,
+      digestMinutes: rows[0].digest_minutes,
+    });
+  });
+
+  app.patch('/api/notifications/preferences', requireUser, async (req, res) => {
+    const emailEnabled = req.body?.emailEnabled;
+    const digestMinutes = req.body?.digestMinutes;
+    if (typeof emailEnabled !== 'boolean') return res.status(400).json({ error: 'emailEnabled must be a boolean.' });
+    if (!Number.isInteger(digestMinutes) || digestMinutes < 2) {
+      return res.status(400).json({ error: 'digestMinutes must be at least 2.' });
+    }
+    const updated = await pool.query(
+      `INSERT INTO notification_preferences (user_id,email_enabled,digest_minutes,updated_at)
+       VALUES ($1,$2,$3,now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         email_enabled=EXCLUDED.email_enabled,
+         digest_minutes=EXCLUDED.digest_minutes,
+         updated_at=now()
+       RETURNING email_enabled,digest_minutes`,
+      [req.user.id, emailEnabled, digestMinutes],
+    );
+    res.json({
+      emailEnabled: updated.rows[0].email_enabled,
+      digestMinutes: updated.rows[0].digest_minutes,
+    });
   });
 
   function requireUser(req, res, next) {
@@ -999,5 +1084,12 @@ async function main() {
   createApp(pool).listen(PORT, '0.0.0.0', () => console.log(`Optima tracker listening on ${PORT}.`));
 }
 
-module.exports = { createApp, migrate, removePlaceholderTasks };
+module.exports = {
+  createApp,
+  migrate,
+  removePlaceholderTasks,
+  emitDomainEvent,
+  claimNextJob,
+  recordAuditEvent,
+};
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

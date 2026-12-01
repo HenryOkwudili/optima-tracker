@@ -17,3 +17,5 @@
 - Role slice: PASS; member removal, last-owner leave protection and workspace settings were tested.
 - Trash slice: PASS; task and subtask soft-delete/restore now pass real-PostgreSQL tests.
 - Password-reset slice: PASS; reset submission updates the password and revokes sessions.
+- Reconciliation: PASS against `backup/pre-copilot`; no original files deleted; 12 original named tests preserved and suite expanded to 14.
+- Foundation outbox/job/audit/preferences slice: PASS; one transactional domain event/outbox, SKIP LOCKED claim and append-only audit test.

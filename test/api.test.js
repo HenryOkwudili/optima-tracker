@@ -3,7 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Pool } = require('pg');
-const { createApp, migrate, removePlaceholderTasks } = require('../server');
+const {
+  createApp,
+  migrate,
+  removePlaceholderTasks,
+  emitDomainEvent,
+  claimNextJob,
+  recordAuditEvent,
+} = require('../server');
 
 const URL_ = process.env.TEST_DATABASE_URL;
 if (!URL_) { console.log('TEST_DATABASE_URL not set, skipping.'); process.exit(0); }
@@ -166,6 +173,51 @@ test('writes are recorded anonymously in the audit table', async () => {
   assert.ok(n.rows[0].c > 20);
 });
 
+test('foundation event outbox, job queue and append-only audit operate transactionally', async () => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const event = await emitDomainEvent(client, {
+      workspaceId: null,
+      eventType: 'task.created',
+      aggregateType: 'task',
+      aggregateId: 'task-1',
+      payload: { title: 'Test' },
+      destination: 'test-worker',
+      uniqueKey: 'task-1-created',
+    });
+    assert.ok(event.id);
+    await client.query(
+      `INSERT INTO jobs (job_type,payload,unique_key)
+       VALUES ('test-job','{"value":1}'::jsonb,'test-job-1')`,
+    );
+    await recordAuditEvent(client, {
+      actorName: 'Test',
+      action: 'test',
+      targetType: 'foundation',
+      targetId: '1',
+    });
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  const outbox = await pool.query('SELECT state FROM domain_outbox');
+  assert.equal(outbox.rows.length, 1);
+  const job = await claimNextJob(pool, 'qa-worker');
+  assert.equal(job.job_type, 'test-job');
+  await pool.query('UPDATE jobs SET state=$1 WHERE id=$2', ['queued', job.id]);
+  await pool.query('DELETE FROM jobs WHERE id=$1', [job.id]);
+
+  await assert.rejects(
+    pool.query('UPDATE audit_log SET action=$1', ['changed']),
+    /append-only/,
+  );
+});
+
 test('first-account setup creates owner and workspace with a secure session', async () => {
   const setup = await fetch(base + '/api/auth/setup', {
     method: 'POST',
@@ -215,6 +267,18 @@ test('first-account setup creates owner and workspace with a secure session', as
   assert.equal(login.status, 200);
   const loginCookie = login.headers.get('set-cookie');
   assert.ok(loginCookie);
+
+  const preferences = await fetch(base + '/api/notifications/preferences', {
+    headers: { Cookie: loginCookie.split(';')[0] },
+  });
+  assert.equal(preferences.status, 200);
+  assert.deepEqual(await preferences.json(), { emailEnabled: true, digestMinutes: 2 });
+  const updatePreferences = await fetch(base + '/api/notifications/preferences', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ emailEnabled: false, digestMinutes: 5 }),
+  });
+  assert.equal(updatePreferences.status, 200);
 
   const memberWorkspaces = await fetch(base + '/api/workspaces', { headers: { Cookie: loginCookie.split(';')[0] } });
   const workspaceId = (await memberWorkspaces.json()).workspaces[0].id;
