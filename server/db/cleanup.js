@@ -29,5 +29,22 @@ async function removePlaceholderTasks(pool) {
   return result;
 }
 
+async function purgeExpiredTrash(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rowCount } = await client.query(
+      'DELETE FROM docs WHERE deleted_at IS NOT NULL AND purge_at <= now()',
+    );
+    if (rowCount) await client.query("UPDATE meta SET v=v+1 WHERE k='rev'");
+    await client.query('COMMIT');
+    return rowCount;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
-module.exports = { removePlaceholderTasks };
+module.exports = { removePlaceholderTasks, purgeExpiredTrash };

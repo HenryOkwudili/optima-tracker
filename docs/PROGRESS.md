@@ -13,4 +13,6 @@ Recomputed against the actual repository: 0 Done, 55 Partial, 165 Missing, 8 Div
 | Phase 5: integrations and automation | Pending | 0 | |
 | Phase 6: security, administration, docs, AI and mobile | Pending | 0 | |
 
-Baseline test count: 12 real-PostgreSQL tests, 2 mock/public tests in the public suite.
+Baseline: 12 named tests on `backup/pre-copilot`. Current: 17 passing named `node:test` cases (16 real-PostgreSQL integration cases and 1 mock/public API case); the full BRD role matrix is not implemented or covered.
+
+The server structure refactor is committed separately and preserves all 15 tests present immediately before refactoring. Current PostgreSQL verification covers workspace API role gates, outsider 404, role-change audit/outbox transactions, task trash restore/purge, validation and hierarchy boundaries. See [QA_LOG.md](./QA_LOG.md) for the untested areas.

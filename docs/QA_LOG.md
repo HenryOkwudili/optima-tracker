@@ -14,7 +14,7 @@
 ## Truth audit 2 December 2026
 - Recomputed all 171 functional requirements, 26 business rules, 12 NFR rows and 19 acceptance scenarios from the current source.
 - Current totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent (228 rows total). The BRD claims 75 built; no requirement is counted Done without a full-criterion named test.
-- BRD quality claims (77 API tests, 17 browser scenarios, axe scans, 10,000-task benchmark) are unverified. Only 15 repository `node:test` cases exist; Playwright, axe, benchmark and CI workflow are absent.
+- BRD quality claims (77 API tests, 17 browser scenarios, axe scans, 10,000-task benchmark) are unverified. There were 15 repository `node:test` cases at the truth audit; Playwright, axe, benchmark and CI workflow were absent.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
 ## Phase 1
@@ -33,3 +33,10 @@
 - After refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.
 - Extracted routing, session/authorization middleware, domain validation, DB operations, and security/foundation services from `server.js` into `server/`; retained the `server.js` public exports and startup entry point.
 - `server.js` is now an 8-line bootstrap. Tests cover the legacy anonymous API, auth setup/login/logout, workspace and notification flows, and foundation utilities.
+
+## PostgreSQL API coverage expansion
+- Current result: PASS, 17 named tests (up from 15 before the expansion); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
+- Added `workspace APIs enforce implemented role access and emit transactional audit/outbox events`: checks Owner, Admin, Member, and Viewer on implemented workspace routes, outsider 404, audit rows, and outbox events created with role changes.
+- Added `expired task trash is purged and can no longer be restored`; purge runs at startup and hourly, and the test verifies the task and its subtask are physically removed after expiry.
+- Existing named tests cover validation failures, hierarchy self-parent/cycle/depth limits, and trash restore.
+- Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (those routes/permissions are not implemented); cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix test is explicitly limited to implemented workspace APIs and does not establish full BRL/FR conformance.

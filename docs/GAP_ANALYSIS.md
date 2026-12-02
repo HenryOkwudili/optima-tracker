@@ -6,14 +6,14 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | ID | BRD status | ACTUAL status | Code evidence and gap | Test evidence |
 |---|---|---|---|---|
-| FR-AUT-01 | Built | Partial | Auth routes use scrypt, but credential timing and abuse controls lack acceptance tests. | server.js authentication handlers; no auth-specific assertions |
+| FR-AUT-01 | Built | Partial | Auth routes use scrypt, but credential timing and abuse controls lack acceptance tests. | server/routes/auth.js; no auth-specific assertions |
 | FR-AUT-02 | Built | Partial | One-time setup creates owner/workspace; invitation-only account creation is absent. | /api/auth/setup; no invitation routes |
 | FR-AUT-03 | Built | Partial | Random hashed session token and logout exist; sliding renewal/expiry assertions absent. | sessions migration and auth handlers |
 | FR-AUT-04 | Built | Partial | Reset requests return a generic response and submit revokes sessions; email, rate limits and once-only test absent. | /api/auth/password-reset/* |
 | FR-AUT-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUT-08 | Built | Partial | In-memory sign-in and setup throttles exist; reset limits and persistence are missing. | server.js signInAttempts/registrationAttempts |
+| FR-AUT-08 | Built | Partial | In-memory sign-in and setup throttles exist; reset limits and persistence are missing. | server/routes/auth.js signInAttempts/registrationAttempts |
 | FR-AUT-09 | Built | Partial | Cookie writes with an Origin are checked; missing-Origin policy is permissive and no origin test exists. | cookieWriteAllowed middleware |
 | FR-AUT-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -42,21 +42,21 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-PRJ-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-TSK-01 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-02 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-03 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-05 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-06 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-01 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-02 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-03 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-05 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-06 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
 | FR-TSK-07 | Built | Divergent | Any caller accepted by the legacy endpoint can soft-delete any task; author/Admin checks are absent. | DELETE /api/:coll/:id |
-| FR-TSK-08 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
-| FR-TSK-09 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-08 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-09 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
 | FR-TSK-10 | Planned | Partial | Assignee table and member validation exist; assignment endpoint is not scoped to the task workspace; no UI/filter/notification. | migration 003; PUT /api/tasks/:taskId/assignees |
 | FR-TSK-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-12 | Planned | Partial | Parent-task id validation rejects cycles and depth beyond five; roll-ups and named exact acceptance test are incomplete. | PATCH parentTaskId hierarchy checks |
 | FR-TSK-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-TSK-15 | Planned | Partial | Task/subtask soft-delete and restore work; purge worker and permission checks are absent. | migration 002; delete/restore handlers |
+| FR-TSK-15 | Planned | Partial | Task/subtask soft-delete, restore and scheduled expiry purge exist; author/Admin permission checks and associated-record restoration remain absent. | `deleting a task removes its subtasks`; `expired task trash is purged and can no longer be restored` |
 | FR-TSK-16 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-REL-01 | Built | Partial | Legacy one-level subtasks and display exist; nested relational structure/acceptance coverage is incomplete. | subtasks collection; TaskDialog.jsx |
 | FR-REL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -115,7 +115,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-NTF-01 | Built | Partial | Overdue-task popover exists, not event-driven notifications or unread inbox. | Notifications.jsx |
 | FR-NTF-02 | Built | Missing | No persisted notification state/read API. | No notification entity or endpoints |
 | FR-NTF-03 | Built | Partial | Overdue reminders are derived in the UI; due-today/Inbox semantics and tests absent. | Notifications.jsx; utils.js |
-| FR-NTF-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-NTF-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
 | FR-NTF-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-NTF-06 | Planned | Partial | Basic email enabled/digest-minute preferences exist; per-event/channel settings and tests are incomplete. | notification_preferences migration and endpoints |
 | FR-NTF-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -246,8 +246,8 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | T-14 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-15 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-16 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
-| T-17 | Partial | Owner setup/create test exists; member/viewer 403 and outsider 404 not tested. | No named end-to-end scenario |
-| T-18 | Partial | Member removal and last-owner leave paths appear in one integration test; full 4-case matrix absent. | No named end-to-end scenario |
+| T-17 | Partial | Named PostgreSQL test checks owner/admin/member/viewer on implemented workspace routes and outsider 404; the broader project/task permission matrix is not implemented. | `workspace APIs enforce implemented role access and emit transactional audit/outbox events` |
+| T-18 | Partial | Member removal and last-owner leave paths are tested, and implemented workspace role gates are covered; removing Owners as Admin and all leave-role cases remain untested. | `first-account setup creates owner and workspace with a secure session`; role-access test |
 | T-19 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 
 ## Recomputed totals

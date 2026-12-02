@@ -2,11 +2,13 @@
 // Runs against a real Postgres. Set TEST_DATABASE_URL, e.g. postgres://postgres@localhost:5432/optima_test
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { Pool } = require('pg');
 const {
   createApp,
   migrate,
   removePlaceholderTasks,
+  purgeExpiredTrash,
   emitDomainEvent,
   claimNextJob,
   recordAuditEvent,
@@ -17,10 +19,12 @@ if (!URL_) { console.log('TEST_DATABASE_URL not set, skipping.'); process.exit(0
 
 let server, base, pool;
 
-async function api(method, path, { body } = {}) {
+async function api(method, path, { body, headers = {} } = {}) {
+  const requestHeaders = { ...headers };
+  if (body) requestHeaders['Content-Type'] = 'application/json';
   const r = await fetch(base + path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: requestHeaders,
     body: body ? JSON.stringify(body) : undefined,
   });
   let json = null; try { json = await r.json(); } catch (e) { /* no body */ }
@@ -162,12 +166,22 @@ test('task hierarchy rejects self-parent, cycles and levels deeper than five', a
     ids.push(created.json.id);
   }
   assert.equal((await api('PATCH', '/api/tasks/' + ids[0], { body: { data: { parentTaskId: ids[0] } } })).status, 400);
-  for (let i = 1; i < ids.length; i++) {
-    const status = (await api('PATCH', '/api/tasks/' + ids[i], { body: { data: { parentTaskId: ids[i - 1] } } })).status;
-    assert.ok(status === 200 || status === 400);
+  for (let i = 1; i < 5; i++) {
+    assert.equal(
+      (await api('PATCH', '/api/tasks/' + ids[i], { body: { data: { parentTaskId: ids[i - 1] } } })).status,
+      200,
+    );
   }
-  assert.equal((await api('PATCH', '/api/tasks/' + ids[1], { body: { data: { parentTaskId: ids[0] } } })).status, 200);
-  assert.equal((await api('PATCH', '/api/tasks/' + ids[0], { body: { data: { parentTaskId: ids[1] } } })).status, 400);
+  assert.equal(
+    (await api('PATCH', '/api/tasks/' + ids[5], { body: { data: { parentTaskId: ids[4] } } })).status,
+    400,
+    'a sixth level is rejected',
+  );
+  assert.equal(
+    (await api('PATCH', '/api/tasks/' + ids[0], { body: { data: { parentTaskId: ids[1] } } })).status,
+    400,
+    'a cycle is rejected',
+  );
 });
 
 test('deleting a task removes its subtasks', async () => {
@@ -180,6 +194,35 @@ test('deleting a task removes its subtasks', async () => {
   const restored = (await api('GET', '/api/sync')).json;
   assert.equal(restored.tasks.filter((x) => x.id === t).length, 1);
   assert.equal(restored.subtasks.filter((x) => x.data.parent === t).length, 3);
+});
+
+test('expired task trash is purged and can no longer be restored', async () => {
+  const created = await api('POST', '/api/tasks', { body: { data: task({ title: 'Expired task' }) } });
+  assert.equal(created.status, 201);
+  const id = created.json.id;
+  const subtask = await api('POST', '/api/subtasks', {
+    body: { data: { parent: id, title: 'Expired subtask', done: false, owner: '', createdAt: 1 } },
+  });
+  assert.equal(subtask.status, 201);
+  assert.equal((await api('DELETE', '/api/tasks/' + id)).status, 200);
+  await pool.query(
+    `UPDATE docs SET purge_at=now()-interval '1 second'
+     WHERE (coll='tasks' AND id=$1) OR (coll='subtasks' AND data->>'parent'=$1)`,
+    [id],
+  );
+
+  const revBeforePurge = Number((await pool.query("SELECT v FROM meta WHERE k='rev'")).rows[0].v);
+  assert.equal(await purgeExpiredTrash(pool), 2);
+  const revAfterPurge = Number((await pool.query("SELECT v FROM meta WHERE k='rev'")).rows[0].v);
+  assert.equal(revAfterPurge, revBeforePurge + 1);
+  assert.equal(await purgeExpiredTrash(pool), 0);
+  assert.equal(Number((await pool.query("SELECT v FROM meta WHERE k='rev'")).rows[0].v), revAfterPurge);
+  assert.equal((await api('POST', '/api/tasks/' + id + '/restore')).status, 404);
+  const result = await pool.query(
+    "SELECT 1 FROM docs WHERE id=$1 OR (coll='subtasks' AND data->>'parent'=$1)",
+    [id],
+  );
+  assert.equal(result.rowCount, 0);
 });
 
 test('writes are recorded anonymously in the audit table', async () => {
@@ -364,4 +407,94 @@ test('first-account setup creates owner and workspace with a secure session', as
     }),
   });
   assert.equal(weak.status, 400);
+});
+
+test('workspace APIs enforce implemented role access and emit transactional audit/outbox events', async () => {
+  const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
+  const sessionFor = async (userId) => {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query(
+      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval \'1 hour\')',
+      [userId, tokenHash],
+    );
+    return `session=${token}`;
+  };
+  const ownerCookie = await sessionFor(owner.id);
+  const origin = new URL(base).origin;
+  const authHeaders = (cookie) => ({ Cookie: cookie, Origin: origin });
+  const created = await api('POST', '/api/workspaces', {
+    body: { name: 'Role matrix' },
+    headers: authHeaders(ownerCookie),
+  });
+  assert.equal(created.status, 201);
+  const workspaceId = created.json.workspace.id;
+
+  const users = {};
+  const cookies = { owner: ownerCookie };
+  for (const role of ['admin', 'member', 'viewer']) {
+    const inserted = await pool.query(
+      'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+      [`${role}@matrix.example`, role, 'scrypt$unused$unused'],
+    );
+    users[role] = inserted.rows[0].id;
+    await pool.query(
+      'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+      [workspaceId, users[role], role],
+    );
+    cookies[role] = await sessionFor(users[role]);
+  }
+
+  for (const role of ['owner', 'admin', 'member', 'viewer']) {
+    const headers = authHeaders(cookies[role]);
+    assert.equal((await api('GET', `/api/workspaces/${workspaceId}/members`, { headers })).status, 200);
+    const settings = await api('PATCH', `/api/workspaces/${workspaceId}/settings`, {
+      body: { timezone: 'UTC' },
+      headers,
+    });
+    assert.equal(settings.status, role === 'owner' || role === 'admin' ? 200 : 403);
+    const newWorkspace = await api('POST', '/api/workspaces', {
+      body: { name: `Created by ${role}` },
+      headers,
+    });
+    assert.equal(newWorkspace.status, role === 'owner' || role === 'admin' ? 201 : 403);
+    const deletion = await api('DELETE', `/api/workspaces/${workspaceId}`, {
+      body: { name: 'not the workspace name' },
+      headers,
+    });
+    assert.equal(deletion.status, role === 'owner' || role === 'admin' ? 400 : 404);
+  }
+
+  const outsider = await pool.query(
+    'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+    ['outsider@matrix.example', 'Outsider', 'scrypt$unused$unused'],
+  );
+  const outsiderCookie = await sessionFor(outsider.rows[0].id);
+  assert.equal((await api('GET', `/api/workspaces/${workspaceId}/members`, {
+    headers: authHeaders(outsiderCookie),
+  })).status, 404);
+
+  for (const role of ['owner', 'admin', 'member', 'viewer']) {
+    const response = await api('PATCH', `/api/workspaces/${workspaceId}/members/${users.member}`, {
+      body: { role: 'member' },
+      headers: authHeaders(cookies[role]),
+    });
+    assert.equal(response.status, role === 'owner' || role === 'admin' ? 200 : 403);
+  }
+
+  const audit = await pool.query(
+    `SELECT action,target_type,target_id,detail
+     FROM audit_log WHERE workspace_id=$1 AND action='change_role'`,
+    [workspaceId],
+  );
+  assert.equal(audit.rowCount, 2);
+  assert.ok(audit.rows.every((row) => row.target_type === 'member' && row.target_id === users.member));
+  const outbox = await pool.query(
+    `SELECT e.event_type,o.destination,o.payload
+     FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.event_type='workspace.member_role_changed'`,
+    [workspaceId],
+  );
+  assert.equal(outbox.rowCount, 2);
+  assert.ok(outbox.rows.every((row) => row.destination === 'domain' && row.payload.role === 'member'));
 });

@@ -1,4 +1,6 @@
 'use strict';
+const { write } = require('../db/write');
+const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWorkspaceRole,workspaceMembership}){
   app.get('/api/workspaces', requireUser, async (req, res) => {
     const { rows } = await pool.query(`
@@ -93,16 +95,29 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
     if (target.role === 'owner' && role !== 'owner' && ownerCount.rows[0].count <= 1) {
       return res.status(409).json({ error: 'A workspace must keep at least one Owner.' });
     }
-    await pool.query(
-      'UPDATE workspace_members SET role=$1 WHERE workspace_id=$2 AND user_id=$3',
-      [role, workspaceId, memberId],
-    );
-    await pool.query(
-      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [workspaceId, req.user.id, req.user.displayName, 'change_role', 'member', memberId,
-        JSON.stringify({ role })],
-    );
+    await write(pool, async (client) => {
+      await client.query(
+        'UPDATE workspace_members SET role=$1 WHERE workspace_id=$2 AND user_id=$3',
+        [role, workspaceId, memberId],
+      );
+      await recordAuditEvent(client, {
+        workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'change_role',
+        targetType: 'member',
+        targetId: memberId,
+        detail: { role },
+      });
+      await emitDomainEvent(client, {
+        workspaceId,
+        eventType: 'workspace.member_role_changed',
+        aggregateType: 'workspace_member',
+        aggregateId: memberId,
+        payload: { role },
+        destination: 'domain',
+      });
+    });
     res.json({ ok: true });
   });
 
