@@ -84,6 +84,7 @@ async function mockTaskApi(page, {
     if (path === '/api/workspaces/workspace-1/projects/project-1') {
       return send(200, { project: { labels: [{ id: 'label-1', name: 'Review', colour: '#86BC25' }] } });
     }
+    if (path === '/api/me/notifications') return send(200, { notifications: [], unreadCount: 0 });
     if (path === '/api/sync') {
       return send(200, {
         rev: 1,

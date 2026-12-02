@@ -959,7 +959,8 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
            WHERE wm.workspace_id=$1`,
           [task.workspace_id],
         );
-        const mentionedIds = findMentionedMembers(body, workspaceMembers.rows);
+        const mentionedIds = findMentionedMembers(body, workspaceMembers.rows)
+          .filter((memberId) => memberId !== req.user.id);
         for (const recipientId of mentionedIds) {
           await client.query(
             `INSERT INTO task_watchers (task_id,workspace_id,project_id,user_id)

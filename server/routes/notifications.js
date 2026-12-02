@@ -1,4 +1,5 @@
 'use strict';
+const UUID_PATTERN=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
   app.get('/api/me/notifications', requireUser, async (req, res) => {
     try {
@@ -6,23 +7,65 @@ module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
         `SELECT n.id,n.task_id,n.project_id,n.notification_type,n.created_at,n.read_at,
                 d.data->>'title' AS task_title,d.project_number,
                 p.project_key,p.name AS project_name,
-                actor.display_name AS actor_name
+                actor.display_name AS actor_name,w.name AS workspace_name,i.role AS invited_role
          FROM task_notifications n
-         JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
-         JOIN docs d ON d.coll=n.coll AND d.id=n.task_id
+         LEFT JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
+         LEFT JOIN docs d ON d.coll=n.coll AND d.id=n.task_id
            AND d.workspace_id=n.workspace_id AND d.project_id=n.project_id AND d.deleted_at IS NULL
-         JOIN projects p ON p.id::text=n.project_id AND p.workspace_id=n.workspace_id
+         LEFT JOIN projects p ON p.id::text=n.project_id AND p.workspace_id=n.workspace_id
          LEFT JOIN users actor ON actor.id=n.actor_id
-         WHERE n.recipient_id=$1
+         LEFT JOIN workspaces w ON w.id=n.workspace_id
+         LEFT JOIN invitations i ON i.id=n.invitation_id
+         WHERE n.recipient_id=$1 AND (n.notification_type='invitation' OR wm.user_id IS NOT NULL)
          ORDER BY n.created_at DESC,n.id DESC
          LIMIT 50`,
         [req.user.id],
       );
-      res.json({ notifications: rows });
+      const unread = await pool.query(
+        `SELECT count(*)::int AS count FROM task_notifications n
+         JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
+         WHERE n.recipient_id=$1 AND n.read_at IS NULL`,
+        [req.user.id],
+      );
+      res.json({ notifications: rows, unreadCount: unread.rows[0].count });
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Could not load notifications.' });
     }
+  });
+
+  app.patch('/api/me/notifications/:notificationId/read', requireUser, async (req, res) => {
+    if (!UUID_PATTERN.test(req.params.notificationId)) {
+      return res.status(404).json({ error: 'That notification was not found.' });
+    }
+    const updated = await pool.query(
+      `UPDATE task_notifications SET read_at=COALESCE(read_at,now())
+       WHERE id=$1 AND recipient_id=$2
+       RETURNING id,read_at`,
+      [req.params.notificationId, req.user.id],
+    );
+    if (!updated.rowCount) return res.status(404).json({ error: 'That notification was not found.' });
+    const unread = await pool.query(
+      `SELECT count(*)::int AS count FROM task_notifications n
+       JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
+       WHERE n.recipient_id=$1 AND n.read_at IS NULL`,
+      [req.user.id],
+    );
+    res.json({
+      notificationId: updated.rows[0].id,
+      readAt: updated.rows[0].read_at,
+      unreadCount: unread.rows[0].count,
+    });
+  });
+
+  app.post('/api/me/notifications/read-all', requireUser, async (req, res) => {
+    const updated = await pool.query(
+      `UPDATE task_notifications SET read_at=now()
+       WHERE recipient_id=$1 AND read_at IS NULL
+       RETURNING id`,
+      [req.user.id],
+    );
+    res.json({ readCount: updated.rowCount, unreadCount: 0 });
   });
 
   app.get('/api/notifications/preferences', requireUser, async (req, res) => {

@@ -27,7 +27,7 @@ function FilterButton({ active, collapsed, count, label, onClick, color = 'bg-sl
   );
 }
 
-export default function Sidebar({ tasks, workstreams, owners, workstream, owner, onWorkstream, onOwner, onAddWorkstream, onAddOwner, onManageOptions, theme, onTheme, collapsed = false, onCollapse, page = 'tracker', onPageChange = () => {} }) {
+export default function Sidebar({ tasks, workstreams, owners, workstream, owner, onWorkstream, onOwner, onAddWorkstream, onAddOwner, onManageOptions, theme, onTheme, collapsed = false, onCollapse, page = 'tracker', onPageChange = () => {}, unreadCount = 0, onNotifications, notificationsOpen = false }) {
   const countsFor = (property, value) => tasks.filter((task) => property === 'all' || task[property] === value).length;
   const workstreamTasks = workstream === 'all' ? tasks : tasks.filter((task) => task.ws === workstream);
   const heading = 'px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.16em] text-slate-500 dark:text-slate-400';
@@ -60,6 +60,18 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
               {!collapsed && label}
             </button>
           ))}
+          <button
+            aria-expanded={notificationsOpen}
+            aria-label={collapsed ? `Notifications, ${unreadCount} unread` : undefined}
+            className={`relative flex h-10 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium ${notificationsOpen ? 'bg-slate-100 text-slate-950 dark:bg-[#1d232b] dark:text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#161a20]'} ${collapsed ? 'justify-center px-0' : ''}`}
+            onClick={onNotifications}
+            title={collapsed ? `Notifications, ${unreadCount} unread` : undefined}
+            type="button"
+          >
+            <Icon className="size-4 shrink-0" name="bell" />
+            {!collapsed && <><span className="flex-1">Notifications</span><span className="font-mono text-xs">{unreadCount}</span><span className="sr-only"> unread</span></>}
+            {collapsed && unreadCount > 0 && <span aria-hidden="true" className="absolute right-1 top-1 size-2 rounded-full bg-red-600" />}
+          </button>
         </nav>
         {page === 'tracker' && <>
         <div className={`${heading} flex items-center justify-between pt-4`}>

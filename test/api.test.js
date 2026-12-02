@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
+const { createEmailService } = require('../server/services/email');
 const {
   createApp,
   migrate,
@@ -21,6 +22,7 @@ if (!URL_) { console.log('TEST_DATABASE_URL not set, skipping.'); process.exit(0
 
 let server, base, pool;
 let initialSetup, ownerCookie, legacyWorkspaceId, legacyProjectId;
+const sentResetEmails = [];
 
 async function api(method, path, { body, headers = {}, anonymous = false } = {}) {
   const bodylessWrite = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
@@ -120,7 +122,14 @@ test.before(async () => {
     CASCADE
   `);
   await migrate(pool);
-  const app = createApp(pool);
+  const app = createApp(pool, {
+    emailService: {
+      async sendPasswordReset(message) {
+        sentResetEmails.push(message);
+        return true;
+      },
+    },
+  });
   await new Promise((res) => { server = app.listen(0, res); });
   base = 'http://127.0.0.1:' + server.address().port;
   const setup = await fetch(base + '/api/auth/setup', {
@@ -570,6 +579,60 @@ test('first-account setup creates owner and workspace with a secure session', as
     }),
   });
   assert.equal(weak.status, 400);
+});
+
+test('password reset requests send tokenized mail when configured and preserve generic responses', async () => {
+  const known = await api('POST', '/api/auth/password-reset/request', {
+    body: { email: 'owner@example.com' },
+    anonymous: true,
+  });
+  assert.deepEqual(known.json, {
+    ok: true,
+    message: 'If an account exists, reset instructions have been sent.',
+  });
+  assert.equal(sentResetEmails.length, 1);
+  assert.equal(sentResetEmails[0].email, 'owner@example.com');
+  const stored = await pool.query(
+    'SELECT token_hash FROM password_resets WHERE user_id=(SELECT id FROM users WHERE email=$1) ORDER BY created_at DESC LIMIT 1',
+    ['owner@example.com'],
+  );
+  assert.equal(stored.rows[0].token_hash, crypto.createHash('sha256').update(sentResetEmails[0].token).digest('hex'));
+
+  const unknown = await api('POST', '/api/auth/password-reset/request', {
+    body: { email: 'missing@example.com' },
+    anonymous: true,
+  });
+  assert.deepEqual(unknown.json, known.json);
+  assert.equal(sentResetEmails.length, 1);
+});
+
+test('SMTP email service builds reset links and remains usable without SMTP configuration', async () => {
+  let transportOptions;
+  const sentMessages = [];
+  const service = createEmailService({
+    SMTP_HOST: 'smtp.example.test',
+    SMTP_PORT: '587',
+    SMTP_FROM: 'Cortex Tracker <tracker@example.test>',
+    SMTP_USER: 'smtp-user',
+    SMTP_PASS: 'smtp-pass',
+    APP_URL: 'https://tracker.example.test',
+  }, (options) => {
+    transportOptions = options;
+    return { sendMail: async (message) => sentMessages.push(message) };
+  });
+  assert.equal(service.configured, true);
+  assert.equal(transportOptions.host, 'smtp.example.test');
+  assert.equal(transportOptions.auth.user, 'smtp-user');
+  assert.equal(await service.sendPasswordReset({ email: 'owner@example.test', token: 'safe-token' }), true);
+  assert.equal(sentMessages[0].to, 'owner@example.test');
+  assert.match(sentMessages[0].text, /https:\/\/tracker\.example\.test\/\?reset=safe-token/);
+  assert.match(sentMessages[0].html, /href="https:\/\/tracker\.example\.test\/\?reset=safe-token"/);
+
+  const unconfigured = createEmailService({}, () => {
+    assert.fail('transport must not be constructed without configuration');
+  });
+  assert.equal(unconfigured.configured, false);
+  assert.equal(await unconfigured.sendPasswordReset({ email: 'owner@example.test', token: 'safe-token' }), false);
 });
 
 test('workspace APIs enforce implemented role access and emit transactional audit/outbox events', async () => {
@@ -1538,6 +1601,14 @@ test('comments edit by authors, notify exact mentions, start watching, and scope
     headers: { Cookie: shortName.cookie },
   });
   assert.deepEqual(shortNameNotifications.json.notifications, []);
+  const selfMention = await api('POST', `/api/tasks/${taskRecord.id}/comments`, {
+    body: { body: 'I will take this one, @Owner.' },
+    headers,
+  });
+  assert.equal(selfMention.status, 201);
+  assert.deepEqual((await api('GET', '/api/me/notifications', {
+    headers: { Cookie: fixture.ownerCookie },
+  })).json.notifications, []);
 
   const deniedEdit = await api('PATCH', `/api/comments/${comment.json.comment.id}`, {
     body: { body: 'Admin cannot edit another author comment.' },
@@ -1561,6 +1632,82 @@ test('comments edit by authors, notify exact mentions, start watching, and scope
   assert.ok(projectActivity.json.activity.every((entry) => entry.project_id === fixture.project.id));
   assert.ok(projectActivity.json.activity.some((entry) => entry.task_id === taskRecord.id));
   assert.equal((await api('GET', `/api/tasks/activity?projectId=${crypto.randomUUID()}`, { headers })).status, 404);
+});
+
+test('notification inbox covers assignment, watched task changes, invitation acceptance, and read state', async () => {
+  const fixture = await createProjectFixture('Notification module');
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Notification target');
+  const recipient = await addWorkspaceRole(fixture.workspaceId, 'member', 'notification-recipient');
+  const outsider = await addWorkspaceRole(fixture.workspaceId, 'member', 'notification-outsider');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+
+  const assigned = await api('PUT', `/api/tasks/${taskRecord.id}/assignees`, {
+    body: { assigneeIds: [recipient.id] },
+    headers,
+  });
+  assert.equal(assigned.status, 200);
+  await pool.query(
+    `INSERT INTO task_watchers (task_id,workspace_id,project_id,user_id)
+     VALUES ($1,$2,$3,$4),($1,$2,$3,$5)`,
+    [taskRecord.id, fixture.workspaceId, fixture.project.id, recipient.id, fixture.ownerId],
+  );
+  const statusChange = await api('PUT', `/api/tasks/${taskRecord.id}/position`, {
+    body: { status: 'doing' },
+    headers,
+  });
+  assert.equal(statusChange.status, 200);
+  const comment = await api('POST', `/api/tasks/${taskRecord.id}/comments`, {
+    body: { body: 'A watched task update.' },
+    headers,
+  });
+  assert.equal(comment.status, 201);
+
+  const inbox = await api('GET', '/api/me/notifications', { headers: { Cookie: recipient.cookie } });
+  assert.equal(inbox.status, 200);
+  assert.equal(inbox.json.unreadCount, 3);
+  assert.deepEqual(
+    new Set(inbox.json.notifications.map((item) => item.notification_type)),
+    new Set(['assignment', 'comment', 'status']),
+  );
+  assert.ok(inbox.json.notifications.every((item) => item.actor_name === 'Owner'));
+  const ownerInbox = await api('GET', '/api/me/notifications', { headers: { Cookie: fixture.ownerCookie } });
+  assert.equal(ownerInbox.json.unreadCount, 0, 'actors must not receive notifications for their own changes');
+
+  const firstNotificationId = inbox.json.notifications[0].id;
+  const marked = await api('PATCH', `/api/me/notifications/${firstNotificationId}/read`, {
+    headers: { Cookie: recipient.cookie },
+  });
+  assert.equal(marked.status, 200);
+  assert.equal(marked.json.unreadCount, 2);
+  for (const notificationId of [firstNotificationId, 'not-a-uuid']) {
+    const foreign = await api('PATCH', `/api/me/notifications/${notificationId}/read`, {
+      headers: { Cookie: outsider.cookie },
+    });
+    const unknownId = notificationId === firstNotificationId ? '00000000-0000-4000-8000-000000000000' : 'also-invalid';
+    const unknown = await api('PATCH', `/api/me/notifications/${unknownId}/read`, {
+      headers: { Cookie: outsider.cookie },
+    });
+    assert.equal(foreign.status, 404);
+    assert.deepEqual(foreign.json, unknown.json);
+  }
+  const readAll = await api('POST', '/api/me/notifications/read-all', {
+    headers: { Cookie: recipient.cookie },
+  });
+  assert.deepEqual(readAll.json, { readCount: 2, unreadCount: 0 });
+
+  const invitedUser = await addWorkspaceRole(fixture.workspaceId, 'member', 'accepted-invite');
+  const invitation = await pool.query(
+    `INSERT INTO invitations (workspace_id,email,role,token_hash,expires_at,created_by)
+     VALUES ($1,$2,'member',$3,now()+interval '14 days',$4) RETURNING id`,
+    [fixture.workspaceId, (await pool.query('SELECT email FROM users WHERE id=$1', [invitedUser.id])).rows[0].email, crypto.randomBytes(32).toString('hex'), fixture.ownerId],
+  );
+  await pool.query('UPDATE invitations SET accepted_at=now() WHERE id=$1', [invitation.rows[0].id]);
+  const accepted = await api('GET', '/api/me/notifications', { headers: { Cookie: fixture.ownerCookie } });
+  assert.equal(accepted.json.unreadCount, 1);
+  assert.equal(accepted.json.notifications[0].notification_type, 'invitation');
+  assert.equal(accepted.json.notifications[0].workspace_name, `${'Notification module'} workspace`);
+  await pool.query('UPDATE invitations SET accepted_at=now() WHERE id=$1', [invitation.rows[0].id]);
+  assert.equal((await api('GET', '/api/me/notifications', { headers: { Cookie: fixture.ownerCookie } })).json.unreadCount, 1);
 });
 
 test('subtasks support status, workspace-member assignees, progress rollup, and scoped access', async () => {

@@ -19,14 +19,14 @@ Everyone sees changes within about 4 seconds. The browser remembers the theme, v
 
 ## 2. Before you deploy
 
-**There is no sign-in or access control. Anyone who can reach the app can view, create, edit, and delete tasks.** The Render URL is accessible to anyone who has it. Do not use this deployment for confidential or restricted data; use an approved private network or add authentication before hosting sensitive information.
+The first account is created through the setup screen. Subsequent access requires signing in, and workspace membership and role determine access to workspace data.
 
 ## 3. Deploy on Render
 
 1. Create a **private** GitHub repository and push this folder to it (do not commit `node_modules`; `.gitignore` already skips it).
 2. In Render choose **New > Blueprint**, connect GitHub, and pick the repository. Render reads `render.yaml`, builds the React app, and proposes a web service called `optima-tracker` and a database called `optima-db`.
 3. Click **Apply**. The first build takes a few minutes. The web service URL appears at the top of its page (`https://optima-tracker-xxxx.onrender.com`).
-4. Open the URL to use the tracker. No account is required.
+4. Open the URL and create the initial owner account, or sign in with an existing account.
 
 ## 4. Environment variables
 
@@ -34,6 +34,12 @@ Everyone sees changes within about 4 seconds. The browser remembers the theme, v
 |---|---|---|
 | `DATABASE_URL` | yes | Set automatically from the database. |
 | `PGSSL` | no | Set to `off` only if your database refuses TLS on an external URL. |
+| `APP_URL` | for email | Public app origin used to create password-reset links, e.g. `https://tracker.example.com`. |
+| `SMTP_HOST` | for email | Hostname of your SMTP provider. |
+| `SMTP_PORT` | no | SMTP port; defaults to `587` (`465` uses TLS by default). |
+| `SMTP_SECURE` | no | Set to `true` for direct TLS or `false` to disable it. |
+| `SMTP_USER` / `SMTP_PASS` | no | Optional SMTP credentials; set both or neither. |
+| `SMTP_FROM` | for email | Sender address, e.g. `Cortex Tracker <tracker@example.com>`. |
 
 ## 5. How it behaves
 
@@ -102,6 +108,6 @@ The benchmark defaults to 20,000 tasks as specified in BRD section 11. Set `BENC
 
 ## 9. Limits and access
 
-- Anyone who can reach the deployment can view, change, and delete all tracker data. Use only in a trusted network, or add authentication and access controls before using sensitive data.
-- There is no email sending. Overdue and escalation alerts appear in the bell inside the app. Email can be added later with a mail service and its key as another environment variable.
+- Sign-in and workspace access control protect tracker data.
+- Notifications appear in the bell and Inbox. Password-reset emails use the optional SMTP settings above; without SMTP, the app continues to work but cannot deliver reset links.
 - Realtime is polling, not push. A change can take up to 4 seconds to appear on another screen.

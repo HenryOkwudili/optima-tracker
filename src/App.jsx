@@ -16,6 +16,7 @@ import MyTasksPage from './components/MyTasksPage.jsx';
 import AuthGate from './components/AuthGate.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import useTrackerData from './hooks/useTrackerData.js';
+import useNotifications from './hooks/useNotifications.js';
 import { isFinished, isOverdue, toDateInput } from './utils.js';
 
 const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done'], ['merged', 'Merged'], ['closed', 'Closed']];
@@ -93,6 +94,7 @@ export default function App() {
     updateTask: updateTaskData,
     workstreams,
   } = useTrackerData(authWorkspace?.id);
+  const notificationState = useNotifications(Boolean(authUser));
 
   useEffect(() => {
     let active = true;
@@ -369,6 +371,7 @@ export default function App() {
       collapsed={isCollapsed}
       onCollapse={onCollapse}
       onPageChange={(value) => { setPage(value); setMobileMenuOpen(false); }}
+      onNotifications={() => setNotificationsOpen((value) => !value)}
       page={page}
       onAddOwner={() => { setManageOptionKind('owners'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
       onAddWorkstream={() => { setManageOptionKind('workstreams'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
@@ -384,6 +387,8 @@ export default function App() {
       owners={owners}
       tasks={tasks}
       theme={theme}
+      notificationsOpen={notificationsOpen}
+      unreadCount={notificationState.unreadCount}
       workstream={workstream}
       workstreams={workstreams}
     />
@@ -428,7 +433,15 @@ export default function App() {
         {page === 'projects' ? <ProjectWorkspace userId={authUser.id} workspace={authWorkspace} />
           : page === 'activity' ? <ActivityPage workspace={authWorkspace} />
           : page === 'my-tasks' ? <MyTasksPage />
-            : page === 'inbox' ? <InboxPage />
+            : page === 'inbox' ? <InboxPage
+              notifications={notificationState.notifications}
+              unreadCount={notificationState.unreadCount}
+              notificationLoading={notificationState.loading}
+              notificationError={notificationState.error}
+              onMarkRead={notificationState.markRead}
+              onMarkAllRead={notificationState.markAllRead}
+              onRetryNotifications={notificationState.refresh}
+            />
               : <>
         <DashboardHeader
           allDays={allDays}
@@ -442,6 +455,7 @@ export default function App() {
           onNotifications={() => setNotificationsOpen((open) => !open)}
           onToday={() => { setDate(toDateInput()); setAllDays(false); }}
           overdue={overdue}
+          unreadCount={notificationState.unreadCount}
           showNotifications={notificationsOpen}
         />
         <div className="grid gap-5 px-5 py-6 lg:px-8">
@@ -486,7 +500,6 @@ export default function App() {
               </>}
       </main>
       {page === 'tracker' && <>
-      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} labels={labels} members={members} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { openTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} workspaceId={authWorkspace.id} /></div>}
       {selectedTask && <TaskDialog
         canWrite={canWrite}
         currentUserId={authUser.id}
@@ -519,6 +532,22 @@ export default function App() {
         workstreams={workstreams}
       />}
       </>}
+      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications
+        canWrite={canWrite}
+        labels={labels}
+        members={members}
+        notifications={notificationState.notifications}
+        notificationError={notificationState.error}
+        notificationLoading={notificationState.loading}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkAllRead={notificationState.markAllRead}
+        onMarkRead={notificationState.markRead}
+        onOpen={(task) => { openTask(task); setNotificationsOpen(false); }}
+        onPatch={patchTask}
+        tasks={overdue}
+        unreadCount={notificationState.unreadCount}
+        workspaceId={authWorkspace.id}
+      /></div>}
     </div>
   );
 }

@@ -50,6 +50,7 @@ async function mockApi(page, {
   mentionNotifications = [],
   myTasksStatus = 200,
   inboxStatus = 200,
+  notificationsStatus = 200,
   myTasksDelay = 0,
   inboxDelay = 0,
 } = {}) {
@@ -94,7 +95,23 @@ async function mockApi(page, {
         ? { status: 200, body: { reminders: inboxReminders } }
         : { status: inboxStatus, body: { error: 'Inbox is unavailable.' } };
     } else if (path === '/api/me/notifications') {
-      response.body = { notifications: mentionNotifications };
+      response = notificationsStatus === 200
+        ? {
+          status: 200,
+          body: {
+            notifications: mentionNotifications,
+            unreadCount: mentionNotifications.filter((item) => !item.read_at).length,
+          },
+        }
+        : { status: notificationsStatus, body: { error: 'Notifications are unavailable.' } };
+    } else if (path === '/api/me/notifications/read-all' && route.request().method() === 'POST') {
+      for (const notification of mentionNotifications) notification.read_at ||= new Date().toISOString();
+      response.body = { readCount: mentionNotifications.length, unreadCount: 0 };
+    } else if (/^\/api\/me\/notifications\/[^/]+\/read$/.test(path) && route.request().method() === 'PATCH') {
+      const notificationId = path.split('/').at(-2);
+      const notification = mentionNotifications.find((item) => item.id === notificationId);
+      if (notification) notification.read_at ||= new Date().toISOString();
+      response.body = { notificationId, unreadCount: mentionNotifications.filter((item) => !item.read_at).length };
     } else if (/^\/api\/tasks\/[^/]+\/position$/.test(path) && route.request().method() === 'PUT') {
       const taskId = path.split('/').at(-2);
       const status = route.request().postDataJSON().status;
@@ -190,7 +207,7 @@ async function mockProjectApi(page, {
     }
     if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
     if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
-    if (requestPath === '/api/me/notifications') return send(200, { notifications: [] });
+    if (requestPath === '/api/me/notifications') return send(200, { notifications: [], unreadCount: 0 });
     if (requestPath === '/api/tasks/activity') {
       if (activityStatus !== 200) return send(activityStatus, { error: 'Activity is unavailable.' });
       const selectedProjectId = url.searchParams.get('projectId');
@@ -809,7 +826,10 @@ for (const theme of ['light', 'dark']) {
       inboxReminders: [overdue, dueToday],
       mentionNotifications: [{
         id: 'mention-1', project_id: 'project-1', task_id: task.id, project_key: 'OPS',
-        project_number: 11, task_title: task.title, actor_name: 'Jordan', created_at: new Date().toISOString(),
+        project_number: 11, task_title: task.title, actor_name: 'Jordan', notification_type: 'mention', created_at: new Date().toISOString(),
+      }, {
+        id: 'mention-2', project_id: 'project-1', task_id: task.id, project_key: 'OPS',
+        project_number: 11, task_title: task.title, actor_name: 'Jordan', notification_type: 'mention', created_at: new Date().toISOString(),
       }],
       myTasksDelay: 200,
       inboxDelay: 200,
@@ -827,7 +847,11 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Resolve overdue issue');
     await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Due today');
-    await expect(page.getByRole('link', { name: /Jordan mentioned you on OPS-11/ })).toHaveAttribute('href', `/?project=project-1&task=${task.id}`);
+    await expect(page.getByRole('link', { name: /Jordan mentioned you on OPS-11/ }).first()).toHaveAttribute('href', `/?project=project-1&task=${task.id}`);
+    await page.getByRole('button', { name: 'Mark notification read' }).first().click();
+    await expect(page.getByRole('button', { name: 'Mark notification read' })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Mark all read' }).click();
+    await expect(page.getByRole('button', { name: 'Mark notification read' })).toHaveCount(0);
     await expectNoSeriousAxeViolations(page);
   });
 
@@ -840,6 +864,40 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
     await page.getByRole('button', { name: 'Inbox' }).click();
     await expect(page.getByRole('heading', { name: 'You are all caught up' })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`notification bell stays available from Inbox and shows errors in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockApi(page, {
+      mentionNotifications: [{
+        id: 'bell-notification',
+        project_id: 'project-1',
+        task_id: 'my-task-1',
+        project_key: 'OPS',
+        project_number: 11,
+        task_title: 'Review sprint plan',
+        actor_name: 'Jordan',
+        notification_type: 'mention',
+        created_at: new Date().toISOString(),
+      }],
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Inbox' }).click();
+    const notificationButton = page.getByRole('button', { name: 'Notifications 1 unread' });
+    await expect(notificationButton).toBeVisible();
+    await notificationButton.click();
+    const panel = page.getByRole('region', { name: 'Overdue notifications' });
+    await expect(panel).toContainText('Jordan');
+    await expect(panel).toContainText('Review sprint plan');
+    await expectNoSeriousAxeViolations(page);
+
+    await page.getByRole('button', { name: 'Close notifications' }).click();
+    await mockApi(page, { notificationsStatus: 503 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Inbox' }).click();
+    await page.getByRole('button', { name: 'Notifications 0 unread' }).click();
+    await expect(page.getByText('Notifications are unavailable.', { exact: true })).toBeVisible();
     await expectNoSeriousAxeViolations(page);
   });
 

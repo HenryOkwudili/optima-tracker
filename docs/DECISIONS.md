@@ -30,11 +30,15 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 30 named `node:test` cases exist (28 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
-- Browser tests: 39 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows, subtasks/relations, custom fields and activity feed; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
-- Accessibility: axe-core runs 38 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, custom-field controls, task panel/activity feed, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 40 named `node:test` cases exist (37 real-PostgreSQL integration cases, one public API case, one Vite proxy case, and one component regression case); the original baseline's 12 named tests are retained.
+- Browser tests: 70 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows, subtasks/relations, custom fields, collaboration, notifications and password-reset flows; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 84 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, custom-field controls, task panel/activity feed, notifications, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
+
+## NTF Must module (2 December 2026)
+
+The original implementation had an overdue-task popover and a password-reset API, but no persisted event-notification/read model, SMTP sender or reset-link UI. The notification migration adds assignment, mention, watched-task comment/status and accepted-invitation events; recipient-scoped read APIs and polling update the bell count and Inbox. Optional SMTP configuration is `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `APP_URL`; without it, the application stays usable and reset requests retain a generic response. Password-reset messages have HTML and text bodies. FR-NTF-05 remains Partial because workspace invitation routes do not exist yet, so invite email cannot be sent through the application.
 
 ## PRJ Must module (2 December 2026)
 

@@ -3,7 +3,11 @@ import { apiRequest } from '../api.js';
 import Icon from './Icon.jsx';
 import { formatDate, isOverdue, taskNumber } from '../utils.js';
 
-export default function Notifications({ tasks, canWrite, members, labels, workspaceId, onPatch, onOpen, onClose }) {
+export default function Notifications({
+  tasks, canWrite, members, labels, workspaceId, onPatch, onOpen, onClose,
+  notifications = [], notificationError = '', notificationLoading = false,
+  unreadCount = 0, onMarkRead, onMarkAllRead,
+}) {
   const [activity, setActivity] = useState([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [activityError, setActivityError] = useState('');
@@ -60,9 +64,40 @@ export default function Notifications({ tasks, canWrite, members, labels, worksp
   return (
     <div className="absolute right-0 top-12 z-30 w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-[#343b47] dark:bg-[#14171c]" role="region" aria-label="Overdue notifications">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-[#242a33]">
-        <div><h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Overdue tasks</h2><p className="text-xs text-slate-600 dark:text-slate-400">{overdue.length} need attention</p></div>
+        <div><h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</h2><p className="text-xs text-slate-600 dark:text-slate-400">{unreadCount} unread · {overdue.length} overdue tasks</p></div>
         <button aria-label="Close notifications" className="grid size-7 place-items-center rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-[#242a33]" onClick={onClose} type="button"><Icon className="size-4" name="close" /></button>
       </div>
+      <section aria-label="In-app notifications" className="border-b border-slate-100 p-2 dark:border-[#242a33]">
+        <div className="flex items-center justify-between px-3 py-2">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Recent notifications</h3>
+          <button className="text-xs font-medium text-blue-700 underline disabled:text-slate-400 dark:text-blue-300" disabled={!unreadCount} onClick={onMarkAllRead} type="button">Mark all read</button>
+        </div>
+        {notificationLoading && <p className="px-3 py-2 text-sm text-slate-600 dark:text-slate-300" role="status">Loading notifications…</p>}
+        {notificationError && <p className="px-3 py-2 text-sm text-red-700 dark:text-red-300" role="alert">{notificationError}</p>}
+        {!notificationLoading && !notificationError && notifications.length === 0 && <p className="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">No notifications yet.</p>}
+        <ul className="grid gap-1">
+          {notifications.slice(0, 10).map((item) => {
+            const eventText = ({
+              assignment: 'assigned you to',
+              comment: 'commented on a task you watch',
+              invitation: 'accepted your workspace invitation',
+              mention: 'mentioned you on',
+              status: 'changed status on a task you watch',
+            })[item.notification_type] || 'updated';
+            const taskLabel = `${item.project_key || ''}${item.project_number ? `-${item.project_number}` : ''} · ${item.task_title || 'Task'}`;
+            return (
+              <li className={`flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${item.read_at ? 'text-slate-600 dark:text-slate-300' : 'bg-blue-50 text-slate-900 dark:bg-blue-950/30 dark:text-slate-100'}`} key={item.id}>
+                <div className="min-w-0 flex-1">
+                  <p><span className="font-semibold">{item.actor_name || 'A teammate'}</span> {item.notification_type === 'invitation' ? `${eventText} to ${item.workspace_name}.` : `${eventText}:`}</p>
+                  {item.task_id && <a className="mt-1 inline-block font-medium text-blue-700 underline dark:text-blue-300" href={`/?project=${encodeURIComponent(item.project_id)}&task=${encodeURIComponent(item.task_id)}`}>{taskLabel}</a>}
+                  <time className="mt-1 block text-slate-600 dark:text-slate-400">{new Date(item.created_at).toLocaleString()}</time>
+                </div>
+                {!item.read_at && <button aria-label="Mark notification read" className="shrink-0 rounded px-2 py-1 font-medium text-blue-700 underline dark:text-blue-300" onClick={() => onMarkRead(item.id)} type="button">Read</button>}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
       <div className="max-h-[55vh] overflow-y-auto p-2">
         {overdue.map((task) => (
           <div className="rounded-lg p-3 hover:bg-slate-50 dark:hover:bg-[#181c22]" key={task.id}>

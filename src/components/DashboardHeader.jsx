@@ -5,7 +5,7 @@ const outline = 'inline-flex h-10 items-center gap-2 rounded-lg border border-sl
 
 export default function DashboardHeader({
   day, allDays, onDayChange, onAllDays, onCreate, onExport, canWrite, overdue,
-  onNotifications, showNotifications, onMenu, onToday,
+  unreadCount = 0, onNotifications, showNotifications, onMenu, onToday,
 }) {
   const isToday = day === toDateInput();
   return (
@@ -25,9 +25,9 @@ export default function DashboardHeader({
       <button aria-pressed={allDays} className={`${outline} ${allDays ? '!border-slate-900 !bg-slate-900 !text-white dark:!border-white dark:!bg-white dark:!text-slate-950' : ''}`} onClick={onAllDays} type="button">All days</button>
       <button className={outline} onClick={onExport} type="button"><Icon className="size-4" name="download" /><span className="hidden sm:inline">Export .xlsx</span></button>
       <button className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#86bc25] px-4 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e] disabled:cursor-not-allowed disabled:opacity-50" disabled={!canWrite} onClick={onCreate} type="button"><Icon className="size-4" name="add" /><span>Task</span></button>
-      <button aria-expanded={showNotifications} aria-label={`${overdue.length} overdue tasks`} className="relative grid size-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-300 dark:hover:bg-[#1b2028]" onClick={onNotifications} type="button">
+      <button aria-expanded={showNotifications} aria-label={`${overdue.length} overdue tasks, ${unreadCount} unread notifications`} className="relative grid size-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-300 dark:hover:bg-[#1b2028]" onClick={onNotifications} type="button">
         <Icon name="bell" />
-        {overdue.length > 0 && <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-red-600 px-1 text-[10px] leading-4 text-white">{overdue.length}</span>}
+        {(unreadCount > 0 || overdue.length > 0) && <span aria-hidden="true" className={`absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full px-1 text-[10px] leading-4 text-white ${unreadCount > 0 ? 'bg-red-600' : 'bg-slate-500'}`}>{unreadCount > 0 ? unreadCount : overdue.length}</span>}
       </button>
     </header>
   );

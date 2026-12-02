@@ -2,7 +2,7 @@
 const crypto=require('crypto');
 const {setSessionCookie,clearSessionCookie,hashSecret,hashPassword,verifyPassword,validatePassword}=require('../services/security');
 const {ensureWorkspaceDefaults}=require('../services/workspace-defaults');
-module.exports=function registerAuthRoutes(app,pool){
+module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
  const signInAttempts=new Map(),registrationAttempts=new Map();
  function clientAddress(req){const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();return forwarded||req.ip||'unknown';}
  function rateLimited(map,key,limit,windowMs){const now=Date.now();const recent=(map.get(key)||[]).filter(at=>now-at<windowMs);recent.push(now);map.set(key,recent);return recent.length>limit;}
@@ -132,6 +132,14 @@ module.exports=function registerAuthRoutes(app,pool){
            VALUES ($1,$2,now()+interval '1 hour')`,
           [found.rows[0].id, hashSecret(token)],
         );
+        if (emailService) {
+          try {
+            const sent = await emailService.sendPasswordReset({ email: found.rows[0].email, token });
+            if (!sent) console.warn('Password reset email was not sent because SMTP is not configured.');
+          } catch (error) {
+            console.error('Password reset email could not be sent:', error);
+          }
+        }
         await pool.query(
           `INSERT INTO audit_log (actor_id,actor_name,action,target_type,target_id)
            VALUES ($1,$2,$3,$4,$5)`,

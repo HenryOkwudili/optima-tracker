@@ -31,21 +31,38 @@ function suggestedPassword() {
 }
 
 export default function AuthGate({ setupRequired, onAuthenticated }) {
-  const [mode, setMode] = useState(setupRequired ? 'setup' : 'login');
+  const [mode, setMode] = useState(setupRequired ? 'setup' : new URLSearchParams(location.search).has('reset') ? 'reset' : 'login');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const strength = useMemo(() => passwordStrength(password), [password]);
 
   async function submit(event) {
     event.preventDefault();
     setError('');
+    setNotice('');
     setBusy(true);
     try {
-      if (setupRequired) {
+      if (mode === 'forgot') {
+        const result = await apiRequest('/api/auth/password-reset/request', {
+          method: 'POST',
+          body: { email },
+        });
+        setNotice(result.message);
+      } else if (mode === 'reset') {
+        await apiRequest('/api/auth/password-reset/submit', {
+          method: 'POST',
+          body: { token: new URLSearchParams(location.search).get('reset') || '', password },
+        });
+        window.history.replaceState({}, '', window.location.pathname);
+        setPassword('');
+        setMode('login');
+        setNotice('Your password has been reset. Sign in with your new password.');
+      } else if (setupRequired) {
         await apiRequest('/api/auth/setup', {
           method: 'POST',
           body: { email, displayName, workspaceName, password },
@@ -71,10 +88,10 @@ export default function AuthGate({ setupRequired, onAuthenticated }) {
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#343b47] dark:bg-[#14171c]" aria-labelledby="auth-title">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-lime-700 dark:text-lime-400">Cortex Tracker</p>
         <h1 className="mt-2 text-2xl font-semibold text-slate-950 dark:text-white" id="auth-title">
-          {setupRequired ? 'Set up your workspace' : 'Sign in'}
+          {setupRequired ? 'Set up your workspace' : mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Choose a new password' : 'Sign in'}
         </h1>
         <form className="mt-6 grid gap-4" onSubmit={submit}>
-          {setupRequired && (
+          {mode === 'setup' && (
             <>
               <label className="grid gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
                 Display name
@@ -86,15 +103,15 @@ export default function AuthGate({ setupRequired, onAuthenticated }) {
               </label>
             </>
           )}
-          <label className="grid gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+          {mode !== 'reset' && <label className="grid gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
             Email
             <input autoComplete="email" className="h-11 rounded-lg border border-slate-300 px-3 text-slate-950 dark:border-[#343b47] dark:bg-[#181c22] dark:text-white" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
-            Password
-            <input autoComplete={setupRequired ? 'new-password' : 'current-password'} className="h-11 rounded-lg border border-slate-300 px-3 text-slate-950 dark:border-[#343b47] dark:bg-[#181c22] dark:text-white" minLength={12} onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
-          </label>
-          {setupRequired && (
+          </label>}
+          {(mode === 'setup' || mode === 'login' || mode === 'reset') && <label className="grid gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+            {mode === 'reset' ? 'New password' : 'Password'}
+            <input autoComplete={mode === 'login' ? 'current-password' : 'new-password'} className="h-11 rounded-lg border border-slate-300 px-3 text-slate-950 dark:border-[#343b47] dark:bg-[#181c22] dark:text-white" minLength={12} onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
+          </label>}
+          {mode === 'setup' && (
             <div className="grid gap-2">
               <div className="flex items-center gap-2">
                 <div
@@ -113,9 +130,12 @@ export default function AuthGate({ setupRequired, onAuthenticated }) {
             </div>
           )}
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
+          {notice && <p className="rounded-lg bg-lime-50 px-3 py-2 text-sm text-lime-900 dark:bg-lime-950/40 dark:text-lime-100" role="status">{notice}</p>}
           <button className="h-11 rounded-lg bg-[#86bc25] px-4 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e] disabled:opacity-50" disabled={busy} type="submit">
-            {busy ? 'Please wait…' : setupRequired ? 'Create workspace' : 'Sign in'}
+            {busy ? 'Please wait…' : mode === 'setup' ? 'Create workspace' : mode === 'forgot' ? 'Send reset link' : mode === 'reset' ? 'Reset password' : 'Sign in'}
           </button>
+          {!setupRequired && mode === 'login' && <button className="w-fit text-sm font-medium text-lime-700 underline dark:text-lime-400" onClick={() => { setError(''); setNotice(''); setMode('forgot'); }} type="button">Forgot password?</button>}
+          {!setupRequired && (mode === 'forgot' || mode === 'reset') && <button className="w-fit text-sm font-medium text-lime-700 underline dark:text-lime-400" onClick={() => { setError(''); setNotice(''); setMode('login'); window.history.replaceState({}, '', window.location.pathname); }} type="button">Back to sign in</button>}
         </form>
       </section>
     </main>

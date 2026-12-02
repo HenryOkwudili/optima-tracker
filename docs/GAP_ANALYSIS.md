@@ -1,7 +1,7 @@
 # Gap Analysis
 
 Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 39 Done, 57 Partial, 132 Missing, 0 Divergent.
+Current ACTUAL totals across 228 requirement rows: 41 Done, 57 Partial, 130 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -10,7 +10,7 @@ Current ACTUAL totals across 228 requirement rows: 39 Done, 57 Partial, 132 Miss
 | FR-AUT-01 | Built | Partial | Auth routes use scrypt, but credential timing and abuse controls lack acceptance tests. | server/routes/auth.js; no auth-specific assertions |
 | FR-AUT-02 | Built | Partial | One-time setup creates owner/workspace; invitation-only account creation is absent. | /api/auth/setup; no invitation routes |
 | FR-AUT-03 | Built | Partial | Random hashed session token and logout exist; sliding renewal/expiry assertions absent. | sessions migration and auth handlers |
-| FR-AUT-04 | Built | Partial | Reset requests return a generic response and submit revokes sessions; email, rate limits and once-only test absent. | /api/auth/password-reset/* |
+| FR-AUT-04 | Built | Partial | SMTP reset email, generic request response, reset UI and session revocation exist; reset rate limits and once-only submission tests are absent. | `password reset requests send tokenized mail when configured and preserve generic responses`; `password reset request gives a generic confirmation and reset link returns to sign in` |
 | FR-AUT-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -113,11 +113,11 @@ Current ACTUAL totals across 228 requirement rows: 39 Done, 57 Partial, 132 Miss
 | FR-COL-05 | Partial | Done | Four-second synchronization now covers project tasks, comments/history, and activity; a browser test verifies a remote project-task change appears without reload within the five-second assertion window. | `project task changes from another session appear without reloading`; project ActivityPage and TaskDialog refresh intervals |
 | FR-COL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-COL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-NTF-01 | Built | Partial | Overdue-task popover exists, not event-driven notifications or unread inbox. | Notifications.jsx |
-| FR-NTF-02 | Built | Missing | No persisted notification state/read API. | No notification entity or endpoints |
+| FR-NTF-01 | Built | Done | An overdue-task popover existed; assignment, mention, watched-task comment/status and accepted-invitation notifications are now persisted, and a live-count bell and Inbox list them. Actors are excluded. | `notification inbox covers assignment, watched task changes, invitation acceptance, and read state`; `comments edit by authors, notify exact mentions, start watching, and scope activity feeds`; `notification bell stays available from Inbox and shows errors` (light/dark) |
+| FR-NTF-02 | Built | Done | No persisted read state existed; recipient-scoped individual/read-all endpoints now update unread counts optimistically and restore state on API failure. | `notification inbox covers assignment, watched task changes, invitation acceptance, and read state`; `My Tasks completes assigned work and Inbox shows due reminders` (light/dark) |
 | FR-NTF-03 | Built | Partial | Overdue reminders are derived in the UI; due-today/Inbox semantics and tests absent. | Notifications.jsx; utils.js |
 | FR-NTF-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-NTF-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-NTF-05 | Built | Partial | Password-reset API existed without email; SMTP-configurable password-reset mail and request/reset UI are now implemented. Invitations cannot send email because invitation create/accept routes are not implemented yet. SMTP is optional and reset requests retain a generic response when unconfigured. | `password reset requests send tokenized mail when configured and preserve generic responses`; `SMTP email service builds reset links and remains usable without SMTP configuration`; `password reset request gives a generic confirmation and reset link returns to sign in` |
 | FR-NTF-06 | Planned | Partial | Basic email enabled/digest-minute preferences exist; per-event/channel settings and tests are incomplete. | notification_preferences migration and endpoints |
 | FR-NTF-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-NTF-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -255,13 +255,13 @@ Current ACTUAL totals across 228 requirement rows: 39 Done, 57 Partial, 132 Miss
 
 | Status | Count |
 |---|---:|
-| Done | 32 |
-| Partial | 60 |
-| Missing | 136 |
+| Done | 41 |
+| Partial | 57 |
+| Missing | 130 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **32 of 228** overall, including **28 functional requirements**; BRD labels are retained per row but not treated as evidence.
+The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **41 of 228** overall, including **30 functional requirements**; BRD labels are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 
