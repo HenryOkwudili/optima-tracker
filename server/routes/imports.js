@@ -38,6 +38,14 @@ function parseUpload(req) {
   if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.csv') {
     throw Object.assign(new Error('Choose a CSV file.'), { status: 400 });
   }
+  if (req.authMethod === 'token'
+    && req.originalUrl.startsWith('/api/v1/')
+    && req.originalUrl.split('?')[0].endsWith('/imports')) {
+    const expectedHash = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+    if (expectedHash !== req.get('X-Content-SHA256')?.toLowerCase()) {
+      throw Object.assign(new Error('X-Content-SHA256 does not match the uploaded CSV.'), { status: 400 });
+    }
+  }
   const parsed = parseCsv(req.file.buffer);
   if (parsed.rows.length > 50000) {
     throw Object.assign(new Error('CSV files cannot exceed 50,000 data rows.'), { status: 400 });

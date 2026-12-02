@@ -1,0 +1,221 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Cortex Tracker Public API",
+    "version": "1.0.0",
+    "description": "Versioned JSON API. All application resource routes are mounted below /api/v1 and use the same workspace permissions. Responses use JSON errors, cursor pagination (limit 1-100), and request idempotency for creates. Rate limit: 600 requests per minute per token."
+  },
+  "servers": [
+    { "url": "/api/v1" }
+  ],
+  "security": [
+    { "bearerAuth": [] }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Cortex API token"
+      }
+    },
+    "parameters": {
+      "WorkspaceId": {
+        "name": "workspaceId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ProjectId": {
+        "name": "projectId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "Unique per token and create request. Replays return the original response.",
+        "schema": { "type": "string", "minLength": 8, "maxLength": 128 }
+      },
+      "ContentSHA256": {
+        "name": "X-Content-SHA256",
+        "in": "header",
+        "required": true,
+        "description": "SHA-256 hex digest of the multipart file body for idempotent file creates.",
+        "schema": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "field": { "type": ["string", "null"] }
+        }
+      },
+      "Page": {
+        "type": "object",
+        "properties": {
+          "nextCursor": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing, revoked, expired, or invalid token.",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/Error" }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "The token exceeded 600 requests in the current minute. Retry after the supplied interval.",
+        "headers": {
+          "Retry-After": { "schema": { "type": "integer" } },
+          "X-RateLimit-Limit": { "schema": { "type": "integer" } },
+          "X-RateLimit-Remaining": { "schema": { "type": "integer" } },
+          "X-RateLimit-Reset": { "schema": { "type": "integer" } }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/workspaces": {
+      "get": {
+        "summary": "List accessible workspaces",
+        "responses": {
+          "200": { "description": "Workspace list." },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/workspaces/{workspaceId}/projects": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
+      "get": { "summary": "List projects", "responses": { "200": { "description": "Project list." } } },
+      "post": {
+        "summary": "Create a project",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Project created." }, "400": { "description": "Invalid request." } }
+      }
+    },
+    "/workspaces/{workspaceId}/projects/{projectId}/tasks": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ProjectId" }
+      ],
+      "get": { "summary": "List project tasks", "responses": { "200": { "description": "Task list." } } },
+      "post": {
+        "summary": "Create a task",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Task created." }, "404": { "description": "Project not found." } }
+      }
+    },
+    "/tasks/{taskId}": {
+      "get": { "summary": "Read a task", "responses": { "200": { "description": "Task detail." } } },
+      "patch": { "summary": "Update a task", "responses": { "200": { "description": "Task updated." } } },
+      "delete": { "summary": "Delete a task", "responses": { "200": { "description": "Task deleted." } } }
+    },
+    "/tasks/{taskId}/subtasks": {
+      "get": { "summary": "List task subtasks", "responses": { "200": { "description": "Subtasks." } } },
+      "post": {
+        "summary": "Create a subtask",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Subtask created." } }
+      }
+    },
+    "/tasks/{taskId}/comments": {
+      "get": { "summary": "List task comments", "responses": { "200": { "description": "Comments." } } },
+      "post": {
+        "summary": "Create a comment",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Comment created." } }
+      }
+    },
+    "/workspaces/{workspaceId}/projects/{projectId}/sprints": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ProjectId" }
+      ],
+      "get": { "summary": "List project sprints", "responses": { "200": { "description": "Sprints." } } },
+      "post": {
+        "summary": "Create a sprint",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Sprint created." } }
+      }
+    },
+    "/workspaces/{workspaceId}/projects/{projectId}/imports": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "$ref": "#/components/parameters/ProjectId" }
+      ],
+      "get": { "summary": "List import runs", "responses": { "200": { "description": "Import runs." } } },
+      "post": {
+        "summary": "Start a CSV import",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/ContentSHA256" }
+        ],
+        "responses": { "202": { "description": "Import queued." } }
+      }
+    },
+    "/workspaces/{workspaceId}/reports": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
+      "get": { "summary": "Read workspace reports", "responses": { "200": { "description": "Report data." } } }
+    },
+    "/workspaces/{workspaceId}/api-tokens": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
+      "get": { "summary": "List permitted API tokens", "responses": { "200": { "description": "Token metadata; secrets are never returned." } } },
+      "post": {
+        "summary": "Create a personal or role-limited service token",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Token secret is returned once." }, "403": { "description": "Insufficient workspace role." } }
+      }
+    },
+    "/workspaces/{workspaceId}/webhooks": {
+      "parameters": [{ "$ref": "#/components/parameters/WorkspaceId" }],
+      "get": { "summary": "List webhook endpoints", "responses": { "200": { "description": "Endpoint metadata." } } },
+      "post": {
+        "summary": "Create a signed webhook endpoint",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Webhook secret is returned once." } }
+      }
+    },
+    "/workspaces/{workspaceId}/webhooks/{endpointId}/deliveries": {
+      "parameters": [
+        { "$ref": "#/components/parameters/WorkspaceId" },
+        { "name": "endpointId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": { "summary": "Read up to 100 recent webhook delivery attempts", "responses": { "200": { "description": "Delivery request and response log." } } }
+    },
+    "/tasks/{taskId}/relations": {
+      "get": { "summary": "List task relations", "responses": { "200": { "description": "Task relations." } } },
+      "post": {
+        "summary": "Create a task relation",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Relation created." } }
+      }
+    },
+    "/tasks/{taskId}/attachments": {
+      "get": { "summary": "List task attachments", "responses": { "200": { "description": "Attachments." } } },
+      "post": {
+        "summary": "Upload a task attachment",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdempotencyKey" },
+          { "$ref": "#/components/parameters/ContentSHA256" }
+        ],
+        "responses": { "201": { "description": "Attachment created." } }
+      }
+    },
+    "/me/tasks": {
+      "get": { "summary": "List assigned tasks", "responses": { "200": { "description": "Assigned tasks." } } }
+    },
+    "/me/notifications": {
+      "get": { "summary": "List notifications", "responses": { "200": { "description": "Notifications." } } }
+    }
+  }
+}

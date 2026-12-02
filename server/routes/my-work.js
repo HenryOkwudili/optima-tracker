@@ -39,7 +39,7 @@ function shapeTask(row) {
 }
 
 module.exports = function registerMyWorkRoutes(app, { pool, requireUser }) {
-  async function loadAssignedTasks(userId) {
+  async function loadAssignedTasks(userId, workspaceId = null, projectIds = []) {
     const { rows } = await pool.query(
       `SELECT DISTINCT d.id,d.data,d.workspace_id,d.project_id,d.project_number,
               p.project_key,p.name AS project_name,w.name AS workspace_name,w.timezone,wm.role,
@@ -54,16 +54,22 @@ module.exports = function registerMyWorkRoutes(app, { pool, requireUser }) {
          ON sa.coll='tasks' AND sa.task_id=d.id AND sa.workspace_id=d.workspace_id AND sa.project_id=d.project_id
        WHERE d.coll='tasks' AND d.deleted_at IS NULL
          AND p.deleted_at IS NULL
+         AND ($2::uuid IS NULL OR d.workspace_id=$2)
+         AND (cardinality($3::uuid[])=0 OR p.id=ANY($3::uuid[]))
          AND (ta.user_id IS NOT NULL OR d.data->>'assigneeId'=$1::text)
        ORDER BY d.workspace_id,p.project_key,d.project_number,d.id`,
-      [userId],
+      [userId, workspaceId, projectIds],
     );
     return rows.map(shapeTask);
   }
 
   app.get('/api/me/tasks', requireUser, async (req, res) => {
     try {
-      const tasks = await loadAssignedTasks(req.user.id);
+      const tasks = await loadAssignedTasks(
+        req.user.id,
+        req.apiTokenRecord?.workspace_id || null,
+        req.apiTokenRecord?.project_ids || [],
+      );
       res.json({
         tasks: tasks.filter((task) => task.group),
         groups: ['overdue', 'today', 'upcoming', 'no-date', 'done-this-week'],
@@ -76,7 +82,11 @@ module.exports = function registerMyWorkRoutes(app, { pool, requireUser }) {
 
   app.get('/api/me/inbox', requireUser, async (req, res) => {
     try {
-      const tasks = await loadAssignedTasks(req.user.id);
+      const tasks = await loadAssignedTasks(
+        req.user.id,
+        req.apiTokenRecord?.workspace_id || null,
+        req.apiTokenRecord?.project_ids || [],
+      );
       res.json({
         reminders: tasks
           .filter((task) => ['overdue', 'today'].includes(task.group))

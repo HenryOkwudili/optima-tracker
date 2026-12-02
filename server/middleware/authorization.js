@@ -21,10 +21,14 @@ module.exports = function createAuthorization(pool) {
       try {
         const membership = await workspaceMembership(pool, workspaceId, req.user.id);
         if (!membership) return res.status(404).json({ error: 'That workspace was not found.' });
-        if (!roles.includes(membership.role)) {
+        const effectiveRole = req.apiTokenRecord?.kind === 'service'
+          && ['viewer', 'member', 'admin'].indexOf(req.apiTokenRecord.role) < ['viewer', 'member', 'admin', 'owner'].indexOf(membership.role)
+          ? req.apiTokenRecord.role
+          : membership.role;
+        if (!roles.includes(effectiveRole)) {
           return res.status(403).json({ error: 'You do not have permission to do that.' });
         }
-        req.workspaceRole = membership.role;
+        req.workspaceRole = effectiveRole;
         next();
       } catch (error) {
         console.error(error);

@@ -85,7 +85,11 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
       res.status(404).json({ error: 'That task was not found.' });
       return null;
     }
-    req.workspaceRole = membership.role;
+    const roleOrder = ['viewer', 'member', 'admin', 'owner'];
+    req.workspaceRole = req.apiTokenRecord?.kind === 'service'
+      && roleOrder.indexOf(req.apiTokenRecord.role) < roleOrder.indexOf(membership.role)
+      ? req.apiTokenRecord.role
+      : membership.role;
     return rows[0];
   }
 
@@ -1097,7 +1101,11 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
         );
         if (!selected.rowCount) return { status: 404 };
         const comment = selected.rows[0];
-        if (comment.author_id !== req.user.id && !['admin', 'owner'].includes(membership.role)) {
+        const effectiveRole = req.apiTokenRecord?.kind === 'service'
+          && ['viewer', 'member', 'admin'].indexOf(req.apiTokenRecord.role) < ['viewer', 'member', 'admin', 'owner'].indexOf(membership.role)
+          ? req.apiTokenRecord.role
+          : membership.role;
+        if (comment.author_id !== req.user.id && !['admin', 'owner'].includes(effectiveRole)) {
           return { status: 403 };
         }
         await client.query('DELETE FROM task_comments WHERE id=$1', [comment.id]);
@@ -1168,6 +1176,12 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
   app.post('/api/tasks/:taskId/attachments', requireUser, authorizeAttachmentUpload, async (req, res) => {
     const file = req.file;
     if (!file || file.size === 0) return res.status(400).json({ error: 'Choose a non-empty file to upload.' });
+    if (req.authMethod === 'token' && req.originalUrl.startsWith('/api/v1/')) {
+      const expectedHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+      if (expectedHash !== req.get('X-Content-SHA256')?.toLowerCase()) {
+        return res.status(400).json({ error: 'X-Content-SHA256 does not match the uploaded file.' });
+      }
+    }
     const filename = attachmentFilename(file.originalname);
     if (!filename || filename.length > 255) {
       return res.status(400).json({ error: 'File names must contain 1-255 characters.' });

@@ -48,6 +48,12 @@ No attachment schema, upload/download API or task-panel UI existed in the origin
 
 The original code had a task completion/status strip but no home work summary, project progress, workload or recent-activity dashboard; no custom dashboard persistence or builder existed. The new workspace-scoped reports endpoint computes those aggregates and recent changes, while migration `015_reporting_dashboards.sql` stores owner-specific dashboard definitions with filters and widgets. Shared dashboards are visible to workspace members but only their creator can edit them. Dashboard writes participate in the audit log and transactional event/outbox.
 
+## INT Must module
+
+The original code had no API-token lifecycle, public `/api/v1` routes, webhook endpoint management or delivery worker. Migration `017_integrations_public_api.sql` adds token, idempotency, rate-limit and webhook delivery persistence. API tokens are random `ctx_` values; only their SHA-256 hashes are stored, and creation secrets are returned once. Public API writes use idempotency keys; multipart creates also supply a SHA-256 digest that the server verifies against uploaded file bytes. Pagination currently uses an offset encoded as a cursor, so it is not stable keyset pagination.
+
+Webhook signing secrets are encrypted using `WEBHOOK_ENCRYPTION_KEY`, a base64-encoded 32-byte key. Delivery attempts require HTTPS, reject private IP literals and private DNS resolutions, and pin the resolved address for the request. Failed deliveries retry with backoff and pause after repeated failure; endpoint-owner notification and complete membership event coverage remain unimplemented. FR-INT-01/02 are Partial; the OpenAPI inventory and six-month deprecation/breaking-version policy need further work.
+
 ## PRJ Must module (2 December 2026)
 
 FR-PRJ-01 through FR-PRJ-06 were all missing from `backup/pre-copilot`: that baseline has no project route, project migration, or project UI/navigation. The current module adds workspace-scoped project and status/label persistence, project task numbering, lifecycle routes, and the Projects workspace UI. The `docs.project_id` column introduced as `text` by migration 003 is retained for compatibility; project UUIDs are stored there as text, while project/status/label relations use UUID columns. Queries explicitly cast project UUID parameters when comparing against that legacy text column.

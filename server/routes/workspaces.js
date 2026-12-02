@@ -20,8 +20,9 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
       FROM workspaces w
       JOIN workspace_members wm ON wm.workspace_id=w.id
       WHERE wm.user_id=$1 AND w.deleted_at IS NULL
+        AND ($2::uuid IS NULL OR w.id=$2)
       ORDER BY w.created_at,w.id
-    `, [req.user.id]);
+    `, [req.user.id, req.apiTokenRecord?.workspace_id || null]);
     res.json({
       workspaces: rows.map((row) => ({
         id: row.id,

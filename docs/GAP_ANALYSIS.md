@@ -1,7 +1,7 @@
 # Gap Analysis
 
-Recomputed after IMP Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Missing, 0 Divergent.
+Recomputed after INT Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
+Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -154,8 +154,8 @@ Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Miss
 | FR-DOC-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-DOC-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-DOC-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-INT-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-INT-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-01 | Planned | Partial | Personal/service tokens, workspace/project scopes, bearer auth, role limits, persistent 600/min rate limit, idempotency, version-prefix routing and OpenAPI docs exist. The OpenAPI inventory is incomplete, cursors are offset-based rather than stable keysets, and version/deprecation policy is not implemented. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation`; `workspace integrations create tokens and webhooks with one-time secret states` (light/dark) |
+| FR-INT-02 | Planned | Partial | Signed webhook deliveries, durable retry logs, resend and auto-pause exist. Owner notification on pause and all member add/remove events are not implemented. | `webhook endpoints sign events, record retries, pause after failure, and support resend`; `workspace integrations create tokens and webhooks with one-time secret states` (light/dark) |
 | FR-INT-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-INT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-INT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -199,7 +199,7 @@ Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Miss
 | BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. Relation deletion exists; file lifecycle and relation handling when a task is trashed remain unverified. | `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | BRL-15 | Partial | Attachment size/count limits, configurable workspace quota, signature sniffing, safe disposition, `nosniff` and sandbox CSP are implemented. The 500 MB default and every permitted inline type lack direct assertions. | `task attachments enforce upload limits, safe download headers, and workspace isolation` |
 | BRL-16 | Done | Markdown is rendered without interpreting HTML; http/https/mailto links stay active and unsafe schemes render as text. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
-| BRL-17 | Partial | Cookie origin guard exists; bearer token authentication is not implemented. | No named rule-complete acceptance test |
+| BRL-17 | Done | Cookie-authenticated cross-origin writes are rejected; bearer-token requests work without an Origin header. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` |
 | BRL-18 | Partial | Implemented task, subtask, relation, comment, attachment, custom-field, field-view, sprint, project, status and label routes return workspace-scoped 404s; links and general saved views remain absent. | `workspace B receives the same 404 for workspace A data across every implemented route`; `task attachments enforce upload limits, safe download headers, and workspace isolation`; `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; `task comments and deletion enforce roles and workspace-scoped 404s`; relation/custom-field scope tests |
 | BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
 | BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
@@ -207,7 +207,7 @@ Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Miss
 | BRL-22 | Missing | No cursor pagination. | No named rule-complete acceptance test |
 | BRL-23 | Partial | All implemented task/sync and project routes require workspace membership; invitation, link and general saved-view resources remain absent. Attachments, field values and project field views are workspace-scoped. | `tracker data and writes require sign-in and a workspace`; `workspace B receives the same 404 for workspace A data across every implemented route`; `task attachments enforce upload limits, safe download headers, and workspace isolation`; `custom fields validate task values, clean removed choices, and enforce workspace roles` |
 | BRL-24 | Partial | Workspace soft-delete and owner restore exist; purge scheduling and deadlines do not. | No named rule-complete acceptance test |
-| BRL-25 | Missing | Most BRL planned limits are not implemented. | No named rule-complete acceptance test |
+| BRL-25 | Partial | The 600/min token limit, CSV 20 MB/50,000-row limits and five-level subtask limit are implemented; other listed limits remain absent or unverified. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation`; CSV import and subtask tests |
 | BRL-26 | Missing | No policy model that can tighten defaults. | No named rule-complete acceptance test |
 
 ## Non-functional requirements
@@ -219,7 +219,7 @@ Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Miss
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog and sprint lifecycle, My Tasks/Inbox, task dialog, activity feed, custom fields, project screens and SRC project-task filters/grouping in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (72 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog and sprint lifecycle, My Tasks/Inbox, task dialog, activity feed, custom fields, project screens, SRC project-task filters/grouping and INT integration controls in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (110 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -245,23 +245,23 @@ Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Miss
 | T-12 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-13 | Partial | Workspace delete routes exist; scenario not tested. | No named end-to-end scenario |
 | T-14 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
-| T-15 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-15 | Partial | Failures retry with backoff, pause after repeated failures, log attempts, and support resend; owner notification and a full-day outage scenario are absent. | `webhook endpoints sign events, record retries, pause after failure, and support resend` |
 | T-16 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-17 | Partial | Named PostgreSQL test checks owner/admin/member/viewer on implemented workspace routes and outsider 404; the broader project/task permission matrix is not implemented. | `workspace APIs enforce implemented role access and emit transactional audit/outbox events` |
 | T-18 | Partial | Member removal and last-owner leave paths are tested, and implemented workspace role gates are covered; removing Owners as Admin and all leave-role cases remain untested. | `first-account setup creates owner and workspace with a secure session`; role-access test |
-| T-19 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-19 | Done | A bearer-token request without Origin succeeds and a cookie-authenticated cross-origin write is refused. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` |
 
 ## Recomputed totals
 
 | Status | Count |
 |---|---:|
-| Done | 41 |
-| Partial | 57 |
-| Missing | 130 |
+| Done | 49 |
+| Partial | 61 |
+| Missing | 118 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **41 of 228** overall, including **30 functional requirements**; BRD labels are retained per row but not treated as evidence.
+The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **49 of 228** overall; BRD labels are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 

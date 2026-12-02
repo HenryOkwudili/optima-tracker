@@ -180,6 +180,7 @@ async function mockProjectApi(page, {
   activityItems = [],
   activityStatus = 200,
   updateTaskAfterPoll = false,
+  integrationFailures = 0,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
@@ -189,6 +190,10 @@ async function mockProjectApi(page, {
   const customFields = project?.customFields || [];
   const fieldViews = [];
   const imports = [];
+  const apiTokens = [];
+  const createdTokens = [];
+  const webhooks = [];
+  let remainingIntegrationFailures = integrationFailures;
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -238,6 +243,34 @@ async function mockProjectApi(page, {
 
     const projectRoot = '/api/workspaces/workspace-1/projects/project-1';
     if (requestPath === projectRoot && method === 'GET') return send(200, { project });
+    if (requestPath === '/api/workspaces/workspace-1/api-tokens' && method === 'GET') {
+      if (remainingIntegrationFailures > 0) {
+        remainingIntegrationFailures -= 1;
+        return send(503, { error: 'Workspace integrations are unavailable.' });
+      }
+      return send(200, { tokens: apiTokens });
+    }
+    if (requestPath === '/api/workspaces/workspace-1/api-tokens' && method === 'POST') {
+      const input = route.request().postDataJSON();
+      createdTokens.push(input);
+      const token = {
+        id: 'api-token-1',
+        name: input.name,
+        kind: input.kind,
+        scopes: input.scopes,
+        projectIds: input.projectIds,
+        revokedAt: null,
+      };
+      apiTokens.push(token);
+      return send(201, { token: 'ctx_test-secret-once', apiToken: token });
+    }
+    if (requestPath === '/api/workspaces/workspace-1/webhooks' && method === 'GET') return send(200, { endpoints: webhooks });
+    if (requestPath === '/api/workspaces/workspace-1/webhooks' && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const endpoint = { id: 'webhook-1', ...input, active: true };
+      webhooks.push(endpoint);
+      return send(201, { endpoint, secret: 'webhook-secret-once' });
+    }
     if (requestPath === `${projectRoot}/imports` && method === 'GET') return send(200, { imports });
     if (requestPath === `${projectRoot}/imports/preview` && method === 'POST') {
       if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to import CSV files.' });
@@ -473,7 +506,7 @@ async function mockProjectApi(page, {
 
     return send(200, {});
   });
-  return { tasks, sprints };
+  return { tasks, sprints, createdTokens };
 }
 
 async function setTheme(page, theme) {
@@ -1341,6 +1374,60 @@ test('project owners can create a project, manage statuses and labels, and add n
   await expectNoSeriousAxeViolations(page);
   await expectNoLegacyBranding(page);
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`workspace integrations create tokens and webhooks with one-time secret states in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { createdTokens } = await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await page.getByText('API tokens and webhooks').click();
+    await expect(page.getByText('No API tokens yet.')).toBeVisible();
+    await expect(page.getByText('No webhook endpoints yet.')).toBeVisible();
+
+    await page.getByLabel('Token name').fill('Automation client');
+    await page.getByLabel('Limit token to current project (Operations)').check();
+    await page.getByRole('button', { name: 'Create token' }).click();
+    await expect(page.getByText('ctx_test-secret-once')).toBeVisible();
+    await expect(page.getByText('Automation client · personal · read, write')).toBeVisible();
+    expect(createdTokens[0].projectIds).toEqual(['project-1']);
+    await page.getByRole('button', { name: 'Dismiss secret' }).click();
+
+    await page.getByLabel('Webhook name').fill('Task event receiver');
+    await page.getByLabel('HTTPS endpoint').fill('https://hooks.example.com/cortex');
+    await page.getByRole('button', { name: 'Add webhook' }).click();
+    await expect(page.getByText('webhook-secret-once')).toBeVisible();
+    await expect(page.getByText(/Task event receiver · Active/)).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace integration loading failures can be retried in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], integrationFailures: 1 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await page.getByText('API tokens and webhooks').click();
+    await expect(page.getByRole('alert')).toContainText('Workspace integrations are unavailable.');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText('No API tokens yet.')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace viewers can create personal tokens but cannot manage webhooks in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { role: 'viewer', projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await page.getByText('API tokens and webhooks').click();
+    await expect(page.getByText('Webhook management is limited to workspace Admins and Owners.')).toBeVisible();
+    await expect(page.getByLabel('Webhook name')).toHaveCount(0);
+    await expect(page.getByLabel('Token name')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+}
 
 for (const theme of ['light', 'dark']) {
   test(`project CSV import mapping and exports are accessible in ${theme} theme`, async ({ page }) => {

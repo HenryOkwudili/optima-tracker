@@ -20,7 +20,8 @@
 - Current after FIL Must work: 43 Done, 59 Partial, 126 Missing, 0 Divergent (228 rows). FR-FIL-01/02 are Done; FR-FIL-03 and BRL-15 remain Partial because attachment removal is not implemented and the default quota/every inline type are not directly tested.
 - Current after RPT Must work: 45 Done, 58 Partial, 125 Missing, 0 Divergent (228 rows). FR-RPT-01/03 are Done; home report totals reconcile with My Tasks, and shared dashboards are read-only to other workspace members.
 - Current after IMP Must work: 47 Done, 57 Partial, 124 Missing, 0 Divergent (228 rows). FR-IMP-01/03 are Done; FR-IMP-02 is Partial because the original close-out source dataset and claimable-placeholder member flow are absent.
-- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. The current suite has 43 `node:test` cases; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
+- Current after INT Must work: 49 Done, 61 Partial, 118 Missing, 0 Divergent (228 rows). FR-INT-01/02 are Partial; BRL-17 and T-19 are Done; BRL-25 and T-15 are Partial.
+- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. Current validation has 45 `node:test` cases, 88 Playwright cases and 110 axe scans; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
 ## Phase 1
@@ -66,6 +67,13 @@
 - RPT Must module: FR-RPT-01/03 PASS. Workspace-scoped home reports include assigned work counts, project progress, member workload, unassigned tasks and recent activity. Custom dashboards persist widget selections and status/priority/assignee/date filters; only shared dashboards are visible to other workspace members and they remain read-only. Report writes record audit and transactional domain/outbox events.
 - RPT PostgreSQL evidence: `workspace reports reconcile task data and shared dashboards stay read-only and scoped` verifies dashboard totals against `/api/me/tasks`, project/workload/activity data, owner/member/viewer behavior, private/shared visibility, validation, audit/outbox records, and same-404 handling for foreign versus unknown workspace/dashboard IDs.
 - RPT browser/axe evidence: `home reports and shared custom dashboards work` (light/dark) covers home metrics, project/workload/activity display, chart widgets, filters, share mode, viewer read-only state and axe scans. `reports loading failures are retryable` and `reports permission denials are explicit` verify retry and denied states in both themes.
+
+## INT Must module
+- FR-INT-01/02 are Partial; FR-INT-03..06 remain Missing. Token scopes, bearer auth, project scoping, role limits, persistent 600/min rate limiting, idempotency, `/api/v1` routing, OpenAPI serving, webhook signatures, retry logs/resend and endpoint pause are implemented.
+- API coverage verifies token creation/revocation, workspace/project isolation, required and conflicting idempotency keys, one-time secret replay sanitization, origin behavior, request limits, CSV upload hash validation, signed deliveries, retry/pause/resend and UI states. Multipart upload hashes are verified against actual file bytes; previews do not require idempotency headers.
+- Browser integration coverage: `workspace integrations create tokens and webhooks with one-time secret states`, `workspace integration loading failures can be retried`, and `workspace viewers can create personal tokens but cannot manage webhooks` pass in light and dark themes; all six scans pass with no serious/critical findings. Current axe total is 110.
+- FR-INT-01 remains Partial because the OpenAPI inventory is not exhaustive, pagination cursors use offsets rather than stable keysets, and the six-month deprecation/breaking-version policy is absent. FR-INT-02 remains Partial because endpoint owners are not notified when delivery pauses and member add/remove events are not all emitted.
+- `WEBHOOK_ENCRYPTION_KEY` must be configured as a base64-encoded 32-byte value to create webhook signing secrets; this is documented in README. Delivery URLs are HTTPS-only, private IP destinations are rejected after DNS resolution, and the resolved public address is pinned for each delivery.
 
 ## Server structure refactor
 - Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.

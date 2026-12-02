@@ -17,15 +17,17 @@ module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
          LEFT JOIN workspaces w ON w.id=n.workspace_id
          LEFT JOIN invitations i ON i.id=n.invitation_id
          WHERE n.recipient_id=$1 AND (n.notification_type='invitation' OR wm.user_id IS NOT NULL)
+           AND (cardinality($2::uuid[])=0 OR n.project_id::uuid=ANY($2::uuid[]))
          ORDER BY n.created_at DESC,n.id DESC
          LIMIT 50`,
-        [req.user.id],
+        [req.user.id, req.apiTokenRecord?.project_ids || []],
       );
       const unread = await pool.query(
         `SELECT count(*)::int AS count FROM task_notifications n
          JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
-         WHERE n.recipient_id=$1 AND n.read_at IS NULL`,
-        [req.user.id],
+         WHERE n.recipient_id=$1 AND n.read_at IS NULL
+           AND (cardinality($2::uuid[])=0 OR n.project_id::uuid=ANY($2::uuid[]))`,
+        [req.user.id, req.apiTokenRecord?.project_ids || []],
       );
       res.json({ notifications: rows, unreadCount: unread.rows[0].count });
     } catch (error) {
@@ -41,15 +43,17 @@ module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
     const updated = await pool.query(
       `UPDATE task_notifications SET read_at=COALESCE(read_at,now())
        WHERE id=$1 AND recipient_id=$2
+         AND (cardinality($3::uuid[])=0 OR project_id::uuid=ANY($3::uuid[]))
        RETURNING id,read_at`,
-      [req.params.notificationId, req.user.id],
+      [req.params.notificationId, req.user.id, req.apiTokenRecord?.project_ids || []],
     );
     if (!updated.rowCount) return res.status(404).json({ error: 'That notification was not found.' });
     const unread = await pool.query(
       `SELECT count(*)::int AS count FROM task_notifications n
        JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
-       WHERE n.recipient_id=$1 AND n.read_at IS NULL`,
-      [req.user.id],
+       WHERE n.recipient_id=$1 AND n.read_at IS NULL
+         AND (cardinality($2::uuid[])=0 OR n.project_id::uuid=ANY($2::uuid[]))`,
+      [req.user.id, req.apiTokenRecord?.project_ids || []],
     );
     res.json({
       notificationId: updated.rows[0].id,
@@ -62,8 +66,9 @@ module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
     const updated = await pool.query(
       `UPDATE task_notifications SET read_at=now()
        WHERE recipient_id=$1 AND read_at IS NULL
+         AND (cardinality($2::uuid[])=0 OR project_id::uuid=ANY($2::uuid[]))
        RETURNING id`,
-      [req.user.id],
+      [req.user.id, req.apiTokenRecord?.project_ids || []],
     );
     res.json({ readCount: updated.rowCount, unreadCount: 0 });
   });

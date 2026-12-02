@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
 const { createEmailService } = require('../server/services/email');
+const { decryptSecret, processNextWebhook } = require('../server/services/webhooks');
 const { localDate } = require('../server/domain/dates');
 const {
   createApp,
@@ -39,7 +40,7 @@ async function api(method, path, { body, headers = {}, anonymous = false } = {})
     body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
   });
   let json = null; try { json = await r.json(); } catch (e) { /* no body */ }
-  return { status: r.status, json };
+  return { status: r.status, json, headers: r.headers };
 }
 async function uploadAttachment(path, file, { cookie, workspaceId }) {
   const formData = new FormData();
@@ -57,16 +58,21 @@ async function uploadAttachment(path, file, { cookie, workspaceId }) {
   try { json = await response.json(); } catch { /* no JSON response */ }
   return { status: response.status, json };
 }
-async function uploadCsv(path, contents, { cookie, workspaceId, origin, mapping, filename = 'tasks.csv' }) {
+async function uploadCsv(path, contents, {
+  cookie, bearerToken, workspaceId, origin, mapping, filename = 'tasks.csv', idempotencyKey, contentHash,
+}) {
   const formData = new FormData();
   formData.append('file', new Blob([contents], { type: 'text/csv' }), filename);
   if (mapping) formData.append('mapping', JSON.stringify(mapping));
   const response = await fetch(base + path, {
     method: 'POST',
     headers: {
-      Cookie: cookie,
-      'X-Workspace-Id': workspaceId,
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      ...(workspaceId ? { 'X-Workspace-Id': workspaceId } : {}),
       ...(origin ? { Origin: origin } : {}),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      ...(contentHash ? { 'X-Content-SHA256': contentHash } : {}),
     },
     body: formData,
   });
@@ -146,7 +152,10 @@ test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
   await pool.query(`
     DROP TABLE IF EXISTS
-      project_import_runs, audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      webhook_delivery_attempts, webhook_deliveries, webhook_endpoints,
+      api_idempotency_keys, api_token_rate_limits, api_tokens,
+      domain_event_sequences, project_import_runs, audit_log, jobs, domain_outbox,
+      domain_events, notification_preferences,
       task_notifications, workspace_dashboards, task_attachments, task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
@@ -1120,6 +1129,400 @@ test('CSV import previews, dry-runs, batches, and safely undoes project tasks', 
       headers,
     });
     assert.deepEqual(afterUndo.json.tasks, []);
+});
+
+test('public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation', async () => {
+  const fixture = await createProjectFixture('Public API');
+  const root = `/api/workspaces/${fixture.workspaceId}`;
+  const secondProject = (await pool.query(
+    'SELECT id FROM projects WHERE workspace_id=$1 AND id<>$2 LIMIT 1',
+    [fixture.workspaceId, fixture.project.id],
+  )).rows[0].id;
+  const createdToken = await api('POST', `${root}/api-tokens`, {
+    body: {
+      name: 'CI client',
+      kind: 'personal',
+      scopes: ['read', 'write'],
+      projectIds: [fixture.project.id],
+    },
+    headers: {
+      Cookie: fixture.ownerCookie,
+      'X-Workspace-Id': fixture.workspaceId,
+    },
+  });
+  assert.equal(createdToken.status, 201);
+  assert.match(createdToken.json.token, /^ctx_[A-Za-z0-9_-]{40,}$/);
+  const storedToken = await pool.query(
+    'SELECT token_hash FROM api_tokens WHERE id=$1',
+    [createdToken.json.apiToken.id],
+  );
+  assert.equal(storedToken.rows[0].token_hash, crypto.createHash('sha256').update(createdToken.json.token).digest('hex'));
+  assert.notEqual(storedToken.rows[0].token_hash, createdToken.json.token);
+
+  const bearerHeaders = {
+    Authorization: `Bearer ${createdToken.json.token}`,
+    Cookie: 'session=not-a-valid-session',
+    Origin: 'https://untrusted.example',
+    'X-Workspace-Id': fixture.workspaceId,
+  };
+  const spec = await api('GET', '/api/v1/openapi.json', { anonymous: true });
+  assert.equal(spec.status, 200);
+  const cookieOnly = await api('GET', '/api/v1/workspaces', {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(cookieOnly.status, 401);
+  assert.equal(cookieOnly.json.code, 'unauthorized');
+  const cookieCrossOrigin = await api('POST', `/api/v1/workspaces/${fixture.workspaceId}/projects`, {
+    body: { name: 'Rejected cookie write', key: 'REJ', colour: '#4A7A0A' },
+    headers: {
+      Cookie: fixture.ownerCookie,
+      Origin: 'https://untrusted.example',
+      'X-Workspace-Id': fixture.workspaceId,
+    },
+  });
+  assert.equal(cookieCrossOrigin.status, 403);
+  const tokenWithoutOrigin = await api(
+    'GET',
+    `/api/v1/workspaces/${fixture.workspaceId}/projects`,
+    {
+      anonymous: true,
+      headers: { Authorization: `Bearer ${createdToken.json.token}` },
+    },
+  );
+  assert.equal(tokenWithoutOrigin.status, 200);
+  const projects = await api('GET', `${root}/projects`.replace('/api/workspaces', '/api/v1/workspaces'), {
+    headers: bearerHeaders,
+  });
+  assert.equal(projects.status, 200);
+  assert.deepEqual(projects.json.projects.map((project) => project.id), [fixture.project.id]);
+  assert.equal(projects.headers.get('x-ratelimit-limit'), '600');
+  const previewCsv = 'Title,Status\nPreview task,todo\n';
+  const preview = await uploadCsv(
+    `/api/v1/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/imports/preview`,
+    previewCsv,
+    { bearerToken: createdToken.json.token, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(preview.status, 200);
+  const mismatchedHash = await uploadCsv(
+    `/api/v1/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/imports`,
+    previewCsv,
+    {
+      bearerToken: createdToken.json.token,
+      workspaceId: fixture.workspaceId,
+      idempotencyKey: 'import-hash-check-001',
+      contentHash: crypto.createHash('sha256').update('different file contents').digest('hex'),
+    },
+  );
+  assert.equal(mismatchedHash.status, 400);
+  assert.match(mismatchedHash.json.message, /does not match/);
+  const fullReadToken = await api('POST', `${root}/api-tokens`, {
+    body: { name: 'Workspace reader', kind: 'personal', scopes: ['read'], projectIds: [] },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(fullReadToken.status, 201);
+  const pageOne = await api('GET', `/api/v1/workspaces/${fixture.workspaceId}/projects?limit=1`, {
+    headers: {
+      Authorization: `Bearer ${fullReadToken.json.token}`,
+      'X-Workspace-Id': fixture.workspaceId,
+    },
+  });
+  assert.equal(pageOne.status, 200);
+  assert.equal(pageOne.json.projects.length, 1);
+  assert.ok(pageOne.json.nextCursor);
+  const pageTwo = await api(
+    'GET',
+    `/api/v1/workspaces/${fixture.workspaceId}/projects?limit=1&cursor=${encodeURIComponent(pageOne.json.nextCursor)}`,
+    { headers: { Authorization: `Bearer ${fullReadToken.json.token}` } },
+  );
+  assert.equal(pageTwo.status, 200);
+  assert.equal(pageTwo.json.projects.length, 1);
+  assert.notEqual(pageTwo.json.projects[0].id, pageOne.json.projects[0].id);
+  const badCursor = await api(
+    'GET',
+    `/api/v1/workspaces/${fixture.workspaceId}/projects?cursor=bad`,
+    { headers: { Authorization: `Bearer ${fullReadToken.json.token}` } },
+  );
+  assert.equal(badCursor.status, 400);
+  assert.equal(badCursor.json.code, 'invalid_pagination');
+
+  const scopedOut = await api(
+    'GET',
+    `/api/v1/workspaces/${fixture.workspaceId}/projects/${secondProject}/tasks`,
+    { headers: bearerHeaders },
+  );
+  assert.equal(scopedOut.status, 404);
+  const scopedUnknown = await api(
+    'GET',
+    `/api/v1/workspaces/${fixture.workspaceId}/projects/00000000-0000-4000-8000-000000000000/tasks`,
+    { headers: bearerHeaders },
+  );
+  assert.deepEqual(scopedUnknown.json, scopedOut.json);
+  const foreignWorkspace = await createProjectFixture('Foreign token workspace');
+  const foreign = await api(
+    'GET',
+    `/api/v1/workspaces/${foreignWorkspace.workspaceId}/projects/${fixture.project.id}/tasks`,
+    { headers: bearerHeaders },
+  );
+  const unknown = await api(
+    'GET',
+    `/api/v1/workspaces/${foreignWorkspace.workspaceId}/projects/00000000-0000-4000-8000-000000000000/tasks`,
+    { headers: bearerHeaders },
+  );
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(unknown.json, foreign.json);
+
+  const taskBody = {
+    data: {
+      title: 'Created through public API',
+      ws: 'Public API',
+      owner: 'Alex',
+      priority: 'high',
+      status: 'todo',
+      day: '2026-04-04',
+      due: '',
+      note: '',
+    },
+  };
+  const taskPath = `/api/v1/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/tasks`;
+  const first = await api('POST', taskPath, {
+    body: taskBody,
+    headers: { ...bearerHeaders, 'Idempotency-Key': 'public-api-task-0001' },
+  });
+  assert.equal(first.status, 201);
+  const replay = await api('POST', taskPath, {
+    body: taskBody,
+    headers: { ...bearerHeaders, 'Idempotency-Key': 'public-api-task-0001' },
+  });
+  assert.equal(replay.status, 201);
+  assert.equal(replay.json.id, first.json.id);
+  const conflict = await api('POST', taskPath, {
+    body: { data: { ...taskBody.data, title: 'Different body' } },
+    headers: { ...bearerHeaders, 'Idempotency-Key': 'public-api-task-0001' },
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.json.code, 'idempotency_conflict');
+  assert.equal((await api('GET', taskPath, { headers: bearerHeaders })).status, 200);
+  const noKey = await api('POST', taskPath, { body: taskBody, headers: bearerHeaders });
+  assert.equal(noKey.status, 400);
+  assert.equal(noKey.json.code, 'invalid_request_key');
+  assert.match(first.json.number, new RegExp(`^${fixture.project.key}-`));
+  assert.equal(first.headers.get('x-ratelimit-remaining') !== null, true);
+
+  const readOnly = await api('POST', `${root}/api-tokens`, {
+    body: { name: 'Read only', kind: 'personal', scopes: ['read'], projectIds: [fixture.project.id] },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(readOnly.status, 201);
+  const readDenied = await api('POST', taskPath, {
+    body: taskBody,
+    headers: {
+      ...bearerHeaders,
+      Authorization: `Bearer ${readOnly.json.token}`,
+      'Idempotency-Key': 'readonly-task-0001',
+    },
+  });
+  assert.equal(readDenied.status, 403);
+  assert.equal(readDenied.json.code, 'insufficient_scope');
+
+  const serviceViewer = await api('POST', `${root}/api-tokens`, {
+    body: {
+      name: 'Read-only service',
+      kind: 'service',
+      role: 'viewer',
+      scopes: ['read', 'write', 'admin'],
+      projectIds: [fixture.project.id],
+    },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(serviceViewer.status, 201);
+  const serviceWrite = await api('POST', taskPath, {
+    body: taskBody,
+    headers: {
+      Authorization: `Bearer ${serviceViewer.json.token}`,
+      'X-Workspace-Id': fixture.workspaceId,
+      'Idempotency-Key': 'service-viewer-write-01',
+    },
+  });
+  assert.equal(serviceWrite.status, 403);
+  assert.equal(serviceWrite.json.code, 'insufficient_role');
+  const serviceAdmin = await api('GET', `/api/v1/workspaces/${fixture.workspaceId}/webhooks`, {
+    headers: { Authorization: `Bearer ${serviceViewer.json.token}` },
+  });
+  assert.equal(serviceAdmin.status, 403);
+  assert.equal(serviceAdmin.json.code, 'insufficient_role');
+
+  const integrationManager = await api('POST', `${root}/api-tokens`, {
+    body: { name: 'Integration manager', kind: 'personal', scopes: ['admin'], projectIds: [] },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(integrationManager.status, 201);
+  const tokenPath = `/api/v1/workspaces/${fixture.workspaceId}/api-tokens`;
+  const tokenCreateHeaders = {
+    Authorization: `Bearer ${integrationManager.json.token}`,
+    'Idempotency-Key': 'managed-token-create-001',
+  };
+  const managedToken = await api('POST', tokenPath, {
+    body: { name: 'Created through v1', kind: 'personal', scopes: ['read'], projectIds: [] },
+    headers: tokenCreateHeaders,
+  });
+  assert.equal(managedToken.status, 201);
+  assert.match(managedToken.json.token, /^ctx_/);
+  const managedReplay = await api('POST', tokenPath, {
+    body: { name: 'Created through v1', kind: 'personal', scopes: ['read'], projectIds: [] },
+    headers: tokenCreateHeaders,
+  });
+  assert.equal(managedReplay.status, 201);
+  assert.equal(managedReplay.json.token, undefined);
+  assert.equal(managedReplay.json.apiToken.id, managedToken.json.apiToken.id);
+  const cachedSecret = await pool.query(
+    `SELECT response_body->>'token' AS token
+     FROM api_idempotency_keys
+     WHERE token_id=$1 AND request_key=$2`,
+    [integrationManager.json.apiToken.id, 'managed-token-create-001'],
+  );
+  assert.equal(cachedSecret.rows[0].token, null);
+
+  await pool.query(
+    `INSERT INTO api_token_rate_limits (token_id,window_start,request_count)
+     VALUES ($1,date_trunc('minute',now()),600)
+     ON CONFLICT (token_id,window_start) DO UPDATE SET request_count=600`,
+    [createdToken.json.apiToken.id],
+  );
+  const limited = await api(
+    'GET',
+    `${root}/projects`.replace('/api/workspaces', '/api/v1/workspaces'),
+    { headers: bearerHeaders },
+  );
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json.code, 'rate_limited');
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+
+  const revoked = await api('DELETE', `${root}/api-tokens/${createdToken.json.apiToken.id}`, {
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(revoked.status, 200);
+  const afterRevoke = await api(
+    'GET',
+    `${root}/projects`.replace('/api/workspaces', '/api/v1/workspaces'),
+    { headers: bearerHeaders },
+  );
+  assert.equal(afterRevoke.status, 401);
+});
+
+test('webhook endpoints sign events, record retries, pause after failure, and support resend', async () => {
+  process.env.WEBHOOK_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+  const fixture = await createProjectFixture('Webhook delivery');
+  const root = `/api/workspaces/${fixture.workspaceId}`;
+  const endpointResponse = await api('POST', `${root}/webhooks`, {
+    body: {
+      name: 'Task receiver',
+      url: 'https://hooks.example.com/cortex',
+      events: ['task.created'],
+    },
+    headers: {
+      Cookie: fixture.ownerCookie,
+      'X-Workspace-Id': fixture.workspaceId,
+    },
+  });
+  assert.equal(endpointResponse.status, 201);
+  const endpointId = endpointResponse.json.endpoint.id;
+  const endpoint = await pool.query(
+    'SELECT secret_hash,secret_ciphertext FROM webhook_endpoints WHERE id=$1',
+    [endpointId],
+  );
+  assert.equal(endpoint.rows[0].secret_hash, crypto.createHash('sha256').update(endpointResponse.json.secret).digest('hex'));
+  assert.notEqual(endpoint.rows[0].secret_ciphertext, endpointResponse.json.secret);
+  assert.equal(decryptSecret(endpoint.rows[0].secret_ciphertext), endpointResponse.json.secret);
+
+  const privateEndpoint = await api('POST', `${root}/webhooks`, {
+    body: { name: 'Local endpoint', url: 'https://127.0.0.1/hook', events: ['task.created'] },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(privateEndpoint.status, 400);
+  assert.equal(privateEndpoint.json.field, 'url');
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'webhook');
+  const denied = await api('POST', `${root}/webhooks`, {
+    body: { name: 'Denied', url: 'https://hooks.example.com/cortex', events: ['task.created'] },
+    headers: { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(denied.status, 403);
+
+  const task = await api(
+    'POST',
+    `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/tasks`,
+    {
+      body: { data: { title: 'Trigger webhook', ws: 'Webhook delivery', owner: 'Alex', priority: 'med', status: 'todo' } },
+      headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+    },
+  );
+  assert.equal(task.status, 201);
+  const delivery = await pool.query(
+    `SELECT delivery.id,delivery.state
+     FROM webhook_deliveries delivery
+     JOIN domain_events event ON event.id=delivery.event_id
+     WHERE delivery.endpoint_id=$1 AND event.event_type='task.created'`,
+    [endpointId],
+  );
+  assert.equal(delivery.rowCount, 1);
+  assert.equal(delivery.rows[0].state, 'queued');
+
+  const sent = [];
+  const sender = async (url, payload, headers) => {
+    sent.push({ url, payload, headers });
+    return { status: 503, body: 'temporarily unavailable' };
+  };
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    if (attempt > 1) {
+      await pool.query('UPDATE webhook_deliveries SET next_attempt_at=now() WHERE id=$1', [delivery.rows[0].id]);
+    }
+    assert.equal(await processNextWebhook(pool, { sender }), true);
+  }
+  assert.equal(sent.length, 6);
+  const signature = crypto.createHmac('sha256', endpointResponse.json.secret)
+    .update(`${sent[0].headers['X-Cortex-Timestamp']}.${JSON.stringify(sent[0].payload)}`)
+    .digest('hex');
+  assert.equal(sent[0].headers['X-Cortex-Signature'], `sha256=${signature}`);
+  assert.equal(sent[0].payload.type, 'task.created');
+  assert.equal(sent[0].payload.sequence > 0, true);
+  const paused = await pool.query(
+    'SELECT active,paused_at FROM webhook_endpoints WHERE id=$1',
+    [endpointId],
+  );
+  assert.equal(paused.rows[0].active, false);
+  assert.ok(paused.rows[0].paused_at);
+  const logs = await api('GET', `${root}/webhooks/${endpointId}/deliveries`, {
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(logs.status, 200);
+  assert.equal(logs.json.deliveries.length, 6);
+  assert.equal(logs.json.deliveries[0].response_status, 503);
+
+  const resent = await api('POST', `${root}/webhooks/${endpointId}/deliveries/${delivery.rows[0].id}/resend`, {
+    body: {},
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(resent.status, 202);
+  const resumed = await pool.query(
+    `SELECT endpoint.active,delivery.state,delivery.attempts
+     FROM webhook_endpoints endpoint
+     JOIN webhook_deliveries delivery ON delivery.endpoint_id=endpoint.id
+     WHERE endpoint.id=$1 AND delivery.id=$2`,
+    [endpointId, delivery.rows[0].id],
+  );
+  assert.equal(resumed.rows[0].active, true);
+  assert.equal(resumed.rows[0].state, 'queued');
+  assert.equal(resumed.rows[0].attempts, 0);
+
+  const foreignWorkspace = await createProjectFixture('Foreign webhook workspace');
+  const foreignMember = await addWorkspaceRole(foreignWorkspace.workspaceId, 'member', 'foreign-webhook');
+  const foreign = await api('GET', `${root}/webhooks/${endpointId}/deliveries`, {
+    headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreignWorkspace.workspaceId },
+  });
+  const missing = await api('GET', `${root}/webhooks/00000000-0000-4000-8000-000000000000/deliveries`, {
+    headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreignWorkspace.workspaceId },
+  });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(missing.json, foreign.json);
 });
 
 test('project task search matches titles and keys within the authorized project', async () => {

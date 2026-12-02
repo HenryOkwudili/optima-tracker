@@ -41,6 +41,7 @@ The first account is created through the setup screen. Subsequent access require
 | `SMTP_USER` / `SMTP_PASS` | no | Optional SMTP credentials; set both or neither. |
 | `SMTP_FROM` | for email | Sender address, e.g. `Cortex Tracker <tracker@example.com>`. |
 | `ATTACHMENT_LIMIT_MB` | no | Per-workspace attachment storage limit in MB; defaults to `500`. |
+| `WEBHOOK_ENCRYPTION_KEY` | for webhooks | Base64-encoded 32-byte key used to encrypt webhook signing secrets. |
 
 ## 5. How it behaves
 

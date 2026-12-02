@@ -20,7 +20,7 @@ module.exports = function registerProjectRoutes(app, { pool, requireUser, requir
       );
       if (!workspace.rowCount) return res.status(404).json({ error: 'That workspace was not found.' });
       const { rows } = await pool.query(
-        `SELECT p.id,p.name,p.project_key,p.colour,p.description,p.lead_id,p.archived_at,
+        `SELECT p.id,p.name,p.project_key,p.colour,p.description,p.lead_id,p.archived_at,p.is_legacy_default,
                 COALESCE(
                   json_agg(
                     json_build_object(
@@ -32,9 +32,10 @@ module.exports = function registerProjectRoutes(app, { pool, requireUser, requir
          FROM projects p
          LEFT JOIN project_statuses s ON s.project_id=p.id
          WHERE p.workspace_id=$1 AND p.deleted_at IS NULL
+           AND (cardinality($2::uuid[])=0 OR p.id=ANY($2::uuid[]))
          GROUP BY p.id
          ORDER BY p.created_at,p.id`,
-        [req.params.workspaceId],
+        [req.params.workspaceId, req.apiTokenRecord?.project_ids || []],
       );
       res.json({
         projects: rows.map((row) => ({
@@ -45,6 +46,7 @@ module.exports = function registerProjectRoutes(app, { pool, requireUser, requir
           description: row.description,
           leadId: row.lead_id,
           archivedAt: row.archived_at,
+          isLegacyDefault: row.is_legacy_default,
           statuses: row.statuses,
         })),
       });

@@ -3,7 +3,37 @@ const { parseCookies, hashSecret } = require('../services/security');
 function createSessionMiddleware(pool) {
   return async function loadSession(req,res,next) {
     const bearer=/^Bearer\s+(.+)$/i.exec(req.headers.authorization||'');
-    if(bearer){req.apiToken=bearer[1];req.user=null;req.authMethod='token';return next();}
+    if(bearer){
+      req.apiToken=bearer[1];
+      req.user=null;
+      req.authMethod='token';
+      if (!req.path.startsWith('/api/v1/') && req.path !== '/api/v1/workspaces') return next();
+      try {
+        const { rows } = await pool.query(
+          `SELECT token.id,token.workspace_id,token.user_id,token.kind,token.role,
+                  token.scopes,token.project_ids,token.expires_at,
+                 member.role AS member_role,person.email,person.display_name
+           FROM api_tokens token
+          JOIN users person ON person.id=token.user_id
+           LEFT JOIN workspace_members member
+             ON member.workspace_id=token.workspace_id AND member.user_id=token.user_id
+           WHERE token.token_hash=$1 AND token.revoked_at IS NULL
+             AND (token.expires_at IS NULL OR token.expires_at>now())`,
+          [hashSecret(req.apiToken)],
+        );
+        if (rows.length) {
+          req.apiTokenRecord = rows[0];
+          req.user = {
+            id: rows[0].user_id,
+            email: rows[0].email,
+            displayName: rows[0].display_name,
+          };
+        }
+      } catch (error) {
+        return next(error);
+      }
+      return next();
+    }
     const cookie=parseCookies(req).session; if(!cookie)return next();
     try { const {rows}=await pool.query('SELECT s.id,s.expires_at,s.last_seen_at,u.id AS user_id,u.email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()',[hashSecret(cookie)]); if(rows.length){req.user={id:rows[0].user_id,email:rows[0].email,displayName:rows[0].display_name};req.sessionId=rows[0].id;req.authMethod='cookie';} } catch(error) { /* Legacy mode remains available before foundation migrations. */ }
     next();

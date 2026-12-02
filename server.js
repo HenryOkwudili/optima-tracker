@@ -3,6 +3,7 @@ const {createApp}=require('./server/app');
 const {DATABASE_URL,makePool,migrate}=require('./server/db/core');
 const {removePlaceholderTasks,purgeExpiredTrash}=require('./server/db/cleanup');
 const {emitDomainEvent,claimNextJob,recordAuditEvent}=require('./server/services/foundation');
+const {processNextWebhook}=require('./server/services/webhooks');
 async function main() {
   const port = Number(process.env.PORT) || 3000;
   if (!DATABASE_URL) {
@@ -27,6 +28,10 @@ async function main() {
       .catch((error) => console.error('Trash purge failed:', error));
   }, 60 * 60 * 1000);
   purgeTimer.unref();
+  const webhookTimer = setInterval(() => {
+    processNextWebhook(pool).catch((error) => console.error('Webhook delivery failed:', error));
+  }, 1000);
+  webhookTimer.unref();
 
   createApp(pool).listen(port, '0.0.0.0', () => {
     console.log(`Cortex Tracker listening on ${port}.`);
@@ -41,6 +46,7 @@ module.exports = {
   emitDomainEvent,
   claimNextJob,
   recordAuditEvent,
+  processNextWebhook,
 };
 if (require.main === module) main().catch((error) => {
   console.error(error);
