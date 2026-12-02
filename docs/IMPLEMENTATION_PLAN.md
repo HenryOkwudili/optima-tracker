@@ -32,7 +32,12 @@ Exit gate: authentication/workspace isolation works; foundations have real-Postg
 
 ## Phase 2 — Core work management
 
-Build WSP-08..12, TSK-10..16, REL-06..08, FLD-05..07 and PRJ-07..09.
+The prior Phase 2 list skipped the Must-have project foundation (PRJ-01..06), even though the BRD dependency map puts projects before tasks, fields, and per-project guest/private access. Add these prerequisites before the dependent slices.
+
+1. Complete FR-WSP-11 time-zone behavior (settings are started; due-time and scheduled-time semantics remain).
+2. Build Must-have project foundations FR-PRJ-01..06. FR-PRJ-01 project creation API is started; UI and remaining lifecycle requirements are not implemented.
+3. Resume WSP-08..12, TSK-10..16, REL-06..08, FLD-05..07 and PRJ-07..09 in dependency order, Must before Should before Could within each module.
+
 Work from the existing task/subtask behavior but migrate it into project/workspace entities without losing legacy close-out data.
 
 Exit gate: targeted API/UI tests pass for richer tasks, fields and project templates.

@@ -14,6 +14,7 @@
 ## Truth audit 2 December 2026
 - Recomputed all 171 functional requirements, 26 business rules, 12 NFR rows and 19 acceptance scenarios from the current source.
 - Initial truth-audit totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent. After adding and testing the accessibility tooling, current totals are 0 Done, 56 Partial, 164 Missing, 8 Divergent (228 rows); no requirement is counted Done without its full criterion being covered by a named test.
+- After the project API slice, recomputation yields 0 Done, 57 Partial, 163 Missing, 8 Divergent (228 rows). PRJ-01 and BRL-05 are Partial only; the app has no project UI or task numbering.
 - At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
@@ -28,6 +29,7 @@
 - Phase 2 assignee slice: PASS; real-PostgreSQL test validates workspace-member assignee assignment and sync.
 - Phase 2 hierarchy slice: PASS; real-PostgreSQL test validates five-level depth and cycle protection.
 - Phase 2 workspace timezone slice: PASS; real-PostgreSQL test checks Africa/Lagos default, trimmed and validated IANA update, rejection without mutation, and transactional audit/outbox evidence. Due-time and scheduled-time semantics remain unimplemented.
+- Phase 2 project foundation slice: PASS; project creation API has real-PostgreSQL coverage for Owner/Admin/Member create access, Viewer denial, key validation and duplicate rejection, lead membership, default statuses, outsider 404, audit and outbox records. Project UI and subsequent project lifecycle requirements remain unimplemented.
 
 ## Server structure refactor
 - Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.
@@ -36,12 +38,13 @@
 - `server.js` is now an 8-line bootstrap. Tests cover the legacy anonymous API, auth setup/login/logout, workspace and notification flows, and foundation utilities.
 
 ## PostgreSQL API coverage expansion
-- Current result: PASS, 18 named tests (17 real-PostgreSQL integration tests and 1 mock/public API test); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
+- Current result: PASS, 19 named tests (18 real-PostgreSQL integration tests and 1 mock/public API test); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
 - Added `workspace APIs enforce implemented role access and emit transactional audit/outbox events`: checks Owner, Admin, Member, and Viewer on implemented workspace routes, outsider 404, audit rows, and outbox events created with role changes.
 - Added `expired task trash is purged and can no longer be restored`; purge runs at startup and hourly, and the test verifies the task and its subtask are physically removed after expiry.
 - Existing named tests cover validation failures, hierarchy self-parent/cycle/depth limits, and trash restore.
 - Added `workspace timezone defaults to Lagos, validates updates, and records changes`, covering the timezone setup/update validation, unchanged storage on rejection, and audit/outbox records.
-- Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (those routes/permissions are not implemented); cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix test is explicitly limited to implemented workspace APIs and does not establish full BRL/FR conformance.
+- Added `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`, covering implemented workspace roles, invalid input, lead membership, default statuses, key uniqueness, cross-workspace 404, audit and outbox records.
+- Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (most routes/permissions are not implemented); project UI, status CRUD, archive/delete, task integration and task numbering; cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix tests are explicitly limited to implemented APIs and do not establish full BRL/FR conformance.
 
 ## Quality tooling
 - Playwright: PASS, six Chromium UI cases.

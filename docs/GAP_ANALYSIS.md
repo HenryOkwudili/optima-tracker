@@ -33,7 +33,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-WSP-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-11 | Planned | Partial | Africa/Lagos default and validated IANA timezone setting updates exist; due/scheduled semantics remain absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; migration 001 and `server/routes/workspaces.js` |
 | FR-WSP-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-01 | Built | Partial | Workspace-scoped project creation validates name/key/colour/lead, seeds default statuses and rejects duplicate keys; no project UI or broader project lifecycle exists. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; migration 004 and `server/routes/projects.js` |
 | FR-PRJ-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -186,7 +186,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-02 | Partial | 30-day session created, but sliding renewal is absent. | No named rule-complete acceptance test |
 | BRL-03 | Partial | Password reset token expiry exists; invitations absent and reset expiry/one-use not tested. | No named rule-complete acceptance test |
 | BRL-04 | Partial | Workspace name has length check; other entity limits cannot be applied without those entities. | No named rule-complete acceptance test |
-| BRL-05 | Missing | No project/task-key schema. | No named rule-complete acceptance test |
+| BRL-05 | Partial | Project keys are constrained to 2-8 uppercase alphanumerics and unique per workspace; task numbering and never-reuse behavior are absent. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; no task-number test |
 | BRL-06 | Partial | Title has basic validation; BRD estimate, points, comments and mentions rules absent. | No named rule-complete acceptance test |
 | BRL-07 | Partial | Legacy date/time fields; timezone setting validation exists but full date/time validation remains absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; no rule-complete date/time acceptance test |
 | BRL-08 | Missing | No project status entities. | No named rule-complete acceptance test |
@@ -255,8 +255,8 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | Status | Count |
 |---|---:|
 | Done | 0 |
-| Partial | 55 |
-| Missing | 165 |
+| Partial | 57 |
+| Missing | 163 |
 | Divergent | 8 |
 | **Total rows** | **228** |
 

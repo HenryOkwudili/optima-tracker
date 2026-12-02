@@ -545,3 +545,119 @@ test('workspace timezone defaults to Lagos, validates updates, and records chang
   assert.equal(event.rowCount, 1);
   assert.equal(event.rows[0].payload.timezone, 'Europe/London');
 });
+
+test('project creation applies workspace permissions, creates default statuses, and rejects duplicate keys', async () => {
+  const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
+  const ownerCookie = await createSessionCookie(owner.id);
+  const origin = new URL(base).origin;
+  const createdWorkspace = await api('POST', '/api/workspaces', {
+    body: { name: 'Project QA' },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  const workspaceId = createdWorkspace.json.workspace.id;
+
+  const cookies = { owner: ownerCookie };
+  for (const role of ['admin', 'member', 'viewer']) {
+    const user = await pool.query(
+      'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+      [`${role}@project-qa.example`, role, 'scrypt$unused$unused'],
+    );
+    await pool.query(
+      'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+      [workspaceId, user.rows[0].id, role],
+    );
+    cookies[role] = await createSessionCookie(user.rows[0].id);
+  }
+
+  for (const role of ['owner', 'admin', 'member']) {
+    const response = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+      body: {
+        name: `${role} project`,
+        key: { owner: 'OWNER', admin: 'ADMIN', member: 'MEMB' }[role],
+        colour: '#123ABC',
+        leadId: owner.id,
+      },
+      headers: { Cookie: cookies[role], Origin: origin },
+    });
+    assert.equal(response.status, 201);
+    assert.equal(response.json.project.statuses.length, 3);
+    assert.deepEqual(
+      response.json.project.statuses.map(({ name, category, position }) => ({ name, category, position })),
+      [
+        { name: 'To do', category: 'todo', position: 0 },
+        { name: 'In progress', category: 'in_progress', position: 1 },
+        { name: 'Done', category: 'done', position: 2 },
+      ],
+    );
+  }
+
+  const duplicate = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Duplicate', key: 'OWNER', colour: '#FFFFFF' },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(duplicate.status, 409);
+
+  const invalid = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Invalid key', key: 'x', colour: '#FFFFFF' },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(invalid.status, 400);
+  const invalidLead = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Invalid lead', key: 'LEAD', colour: '#FFFFFF', leadId: 'not-a-uuid' },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(invalidLead.status, 400);
+
+  const viewerCreate = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Viewer project', key: 'VIEW', colour: '#FFFFFF' },
+    headers: { Cookie: cookies.viewer, Origin: origin },
+  });
+  assert.equal(viewerCreate.status, 403);
+  const viewerList = await api('GET', `/api/workspaces/${workspaceId}/projects`, {
+    headers: { Cookie: cookies.viewer },
+  });
+  assert.equal(viewerList.status, 200);
+  assert.equal(viewerList.json.projects.length, 3);
+
+  const outsider = await pool.query(
+    'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+    ['outsider@project-qa.example', 'Outsider', 'scrypt$unused$unused'],
+  );
+  const outsiderLead = await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Outsider lead', key: 'OUTS', colour: '#FFFFFF', leadId: outsider.rows[0].id },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(outsiderLead.status, 400);
+  const outsiderProjects = await api('GET', `/api/workspaces/${workspaceId}/projects`, {
+    headers: { Cookie: await createSessionCookie(outsider.rows[0].id) },
+  });
+  assert.equal(outsiderProjects.status, 404);
+
+  const audit = await pool.query(
+    "SELECT count(*)::int AS count FROM audit_log WHERE workspace_id=$1 AND action='create_project'",
+    [workspaceId],
+  );
+  assert.equal(audit.rows[0].count, 3);
+  const events = await pool.query(
+    `SELECT count(*)::int AS count
+     FROM domain_events WHERE workspace_id=$1 AND event_type='project.created'`,
+    [workspaceId],
+  );
+  assert.equal(events.rows[0].count, 3);
+  const outbox = await pool.query(
+    `SELECT count(*)::int AS count
+     FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.event_type='project.created' AND o.destination='domain'`,
+    [workspaceId],
+  );
+  assert.equal(outbox.rows[0].count, 3);
+
+  await pool.query('UPDATE workspaces SET deleted_at=now() WHERE id=$1', [workspaceId]);
+  assert.equal((await api('GET', `/api/workspaces/${workspaceId}/projects`, {
+    headers: { Cookie: cookies.viewer },
+  })).status, 404);
+  assert.equal((await api('POST', `/api/workspaces/${workspaceId}/projects`, {
+    body: { name: 'Deleted workspace', key: 'GONE', colour: '#FFFFFF' },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  })).status, 404);
+});
