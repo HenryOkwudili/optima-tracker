@@ -182,6 +182,7 @@ async function mockProjectApi(page, {
   updateTaskAfterPoll = false,
   integrationFailures = 0,
   automationFailures = 0,
+  auditFailures = 0,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
@@ -195,8 +196,20 @@ async function mockProjectApi(page, {
   const createdTokens = [];
   const webhooks = [];
   const automationRules = [];
+  const auditEntries = [{
+    id: 'audit-1',
+    actor_name: 'Alex',
+    action: 'change_role',
+    target_type: 'member',
+    target_id: 'member-1',
+    ip_address: '127.0.0.1',
+    result: 'success',
+    created_at: '2026-03-10T12:00:00.000Z',
+  }];
+  const auditRequests = [];
   let remainingIntegrationFailures = integrationFailures;
   let remainingAutomationFailures = automationFailures;
+  let remainingAuditFailures = auditFailures;
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -216,6 +229,18 @@ async function mockProjectApi(page, {
     }
     if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
     if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
+    if (requestPath === '/api/workspaces/workspace-1/audit-log' && method === 'GET') {
+      auditRequests.push(url.toString());
+      if (remainingAuditFailures > 0) {
+        remainingAuditFailures -= 1;
+        return send(503, { error: 'The audit log is unavailable.' });
+      }
+      const action = url.searchParams.get('action') || '';
+      return send(200, { entries: auditEntries.filter((entry) => entry.action.includes(action)), retentionMonthsMinimum: 12 });
+    }
+    if (requestPath === '/api/workspaces/workspace-1/audit-log/export.csv' && method === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=utf-8', body: 'Actor,Action\r\nAlex,change_role\r\n' });
+    }
     if (requestPath === '/api/me/notifications') return send(200, { notifications: [], unreadCount: 0 });
     if (requestPath === '/api/tasks/activity') {
       if (activityStatus !== 200) return send(activityStatus, { error: 'Activity is unavailable.' });
@@ -246,6 +271,10 @@ async function mockProjectApi(page, {
 
     const projectRoot = '/api/workspaces/workspace-1/projects/project-1';
     if (requestPath === projectRoot && method === 'GET') return send(200, { project });
+    if (requestPath === `${projectRoot}/exports` && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to export project tasks.' });
+      return send(201, { ok: true });
+    }
     if (requestPath === '/api/workspaces/workspace-1/api-tokens' && method === 'GET') {
       if (remainingIntegrationFailures > 0) {
         remainingIntegrationFailures -= 1;
@@ -536,7 +565,7 @@ async function mockProjectApi(page, {
 
     return send(200, {});
   });
-  return { tasks, sprints, createdTokens };
+  return { tasks, sprints, createdTokens, auditRequests };
 }
 
 async function setTheme(page, theme) {
@@ -1514,6 +1543,55 @@ for (const theme of ['light', 'dark']) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`workspace audit log filters and exports in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { auditRequests } = await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+
+    const auditLog = page.getByRole('region', { name: 'Security audit log' });
+    await expect(auditLog.getByText('Alex', { exact: true })).toBeVisible();
+    await expect(auditLog.getByText('127.0.0.1')).toBeVisible();
+    await auditLog.getByLabel('Action').fill('change_role');
+    await auditLog.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => auditRequests.some((requestUrl) => new URL(requestUrl).searchParams.get('action') === 'change_role')).toBe(true);
+
+    const downloadPromise = page.waitForEvent('download');
+    await auditLog.getByRole('button', { name: 'Export CSV' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('cortex-audit-log.csv');
+    await expect(auditLog.getByRole('status')).toContainText('Audit log CSV exported.');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace audit log has a visible denied state for viewers in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { role: 'viewer', projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    const auditLog = page.getByRole('region', { name: 'Security audit log' });
+    await expect(auditLog.getByRole('status')).toContainText('Only workspace Admins and Owners can view the audit log.');
+    await expect(auditLog.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace audit log loading failures can be retried in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], auditFailures: 1 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    const auditLog = page.getByRole('region', { name: 'Security audit log' });
+    await expect(auditLog.getByRole('alert')).toContainText('The audit log is unavailable.');
+    await auditLog.getByRole('button', { name: 'Retry' }).click();
+    await expect(auditLog.getByText('Alex', { exact: true })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
   test(`project CSV import mapping and exports are accessible in ${theme} theme`, async ({ page }) => {
     await setTheme(page, theme);
     const exportProject = {
@@ -1575,7 +1653,8 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
 
     const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const importExport = page.getByRole('region', { name: 'Import and export' });
+    await importExport.getByRole('button', { name: 'Export CSV' }).click();
     const csvDownload = await downloadPromise;
     expect(csvDownload.suggestedFilename()).toBe('cortex-OPS-export.csv');
     const csvContents = fs.readFileSync(await csvDownload.path(), 'utf8');
@@ -1586,7 +1665,7 @@ for (const theme of ['light', 'dark']) {
     expect(csvContents).toContain('Wave 1');
 
     const workbookPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export Excel' }).click();
+    await importExport.getByRole('button', { name: 'Export Excel' }).click();
     expect((await workbookPromise).suggestedFilename()).toBe('cortex-OPS-export.xlsx');
   });
 

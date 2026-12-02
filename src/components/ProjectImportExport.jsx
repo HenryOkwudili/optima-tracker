@@ -97,6 +97,7 @@ export default function ProjectImportExport({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const customFields = project.customFields || [];
   const importPath = `/api/workspaces/${workspace.id}/projects/${project.id}/imports`;
   const canUndo = (item) => item.createdBy === userId || ['admin', 'owner'].includes(workspace.role);
@@ -248,41 +249,73 @@ export default function ProjectImportExport({
     }
   }
 
-  function downloadCsvFile() {
-    const { headers, rows } = exportTaskRows({ tasks, members, sprints, customFields });
-    downloadCsv(`cortex-${project.key}-export.csv`, [headers, ...rows]);
+  async function recordExport(format) {
+    await apiRequest(`/api/workspaces/${workspace.id}/projects/${project.id}/exports`, {
+      method: 'POST',
+      body: { format },
+      workspaceId: workspace.id,
+    });
   }
 
-  function downloadWorkbook() {
+  async function downloadCsvFile() {
+    setExporting(true);
+    setError('');
+    try {
+      await recordExport('csv');
+      const { headers, rows } = exportTaskRows({ tasks, members, sprints, customFields });
+      downloadCsv(`cortex-${project.key}-export.csv`, [headers, ...rows]);
+    } catch (requestError) {
+      setError(requestError.message || 'The CSV export could not be completed.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function downloadWorkbook() {
     if (!window.XLSX) {
       setError('The spreadsheet export library did not load. Reload the page and try again.');
       return;
     }
-    const { headers, rows } = exportTaskRows({ tasks, members, sprints, customFields });
-    const xlsx = window.XLSX;
-    const workbook = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet([headers, ...rows]), 'Tasks');
-    xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet([
-      { Metric: 'Total tasks', Value: tasks.length },
-      { Metric: 'Completed tasks', Value: tasks.filter((task) => task.statusCategory === 'done').length },
-      { Metric: 'Subtasks', Value: tasks.reduce((count, task) => count + (task.subtasks || []).length, 0) },
-      { Metric: 'Story points', Value: tasks.reduce((count, task) => count + (Number(task.storyPoints) || 0), 0) },
-    ]), 'Summary');
-    xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet([
-      ['Task Key', 'Subtask', 'Owner', 'Status'],
-      ...tasks.flatMap((task) => (task.subtasks || []).map((subtask) => [
-        task.number || '', subtask.title || '', subtask.owner || '', subtask.status || (subtask.done ? 'done' : 'todo'),
-      ])),
-    ]), 'Subtasks');
-    xlsx.writeFile(workbook, `cortex-${project.key}-export.xlsx`);
+    setExporting(true);
+    setError('');
+    try {
+      await recordExport('xlsx');
+    } catch (requestError) {
+      setError(requestError.message || 'The Excel export could not be completed.');
+      setExporting(false);
+      return;
+    }
+    try {
+      const { headers, rows } = exportTaskRows({ tasks, members, sprints, customFields });
+      const xlsx = window.XLSX;
+      const workbook = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet([headers, ...rows]), 'Tasks');
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet([
+        { Metric: 'Total tasks', Value: tasks.length },
+        { Metric: 'Completed tasks', Value: tasks.filter((task) => task.statusCategory === 'done').length },
+        { Metric: 'Subtasks', Value: tasks.reduce((count, task) => count + (task.subtasks || []).length, 0) },
+        { Metric: 'Story points', Value: tasks.reduce((count, task) => count + (Number(task.storyPoints) || 0), 0) },
+      ]), 'Summary');
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet([
+        ['Task Key', 'Subtask', 'Owner', 'Status'],
+        ...tasks.flatMap((task) => (task.subtasks || []).map((subtask) => [
+          task.number || '', subtask.title || '', subtask.owner || '', subtask.status || (subtask.done ? 'done' : 'todo'),
+        ])),
+      ]), 'Subtasks');
+      xlsx.writeFile(workbook, `cortex-${project.key}-export.xlsx`);
+    } catch (requestError) {
+      setError(requestError.message || 'The Excel export could not be completed.');
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
     <section aria-labelledby="project-import-export-title" className="grid gap-3 rounded-lg border border-slate-200 p-3 dark:border-[#343b47]">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="mr-auto text-sm font-semibold" id="project-import-export-title">Import and export</h4>
-        <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:border-[#343b47] dark:hover:bg-[#1b2028]" onClick={downloadCsvFile} type="button">Export CSV</button>
-        <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 dark:border-[#343b47] dark:hover:bg-[#1b2028]" onClick={downloadWorkbook} type="button">Export Excel</button>
+        <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50 dark:border-[#343b47] dark:hover:bg-[#1b2028]" disabled={exporting} onClick={downloadCsvFile} type="button">{exporting ? 'Exporting…' : 'Export CSV'}</button>
+        <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50 dark:border-[#343b47] dark:hover:bg-[#1b2028]" disabled={exporting} onClick={downloadWorkbook} type="button">{exporting ? 'Exporting…' : 'Export Excel'}</button>
       </div>
       {canWrite && (
         <div className="grid gap-3 border-t border-slate-200 pt-3 dark:border-[#343b47]">

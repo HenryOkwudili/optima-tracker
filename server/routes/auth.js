@@ -2,9 +2,33 @@
 const crypto=require('crypto');
 const {setSessionCookie,clearSessionCookie,hashSecret,hashPassword,verifyPassword,validatePassword}=require('../services/security');
 const {ensureWorkspaceDefaults}=require('../services/workspace-defaults');
+const { write } = require('../db/write');
+const { recordAuditEvent } = require('../services/foundation');
 module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
  const signInAttempts=new Map(),registrationAttempts=new Map();
- function clientAddress(req){const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();return forwarded||req.ip||'unknown';}
+ function clientAddress(req){return req.ip||null;}
+ async function recordAuthenticationEvent(client, req, {
+  userId = null, email = '', displayName = '', action, result = 'success', detail = {},
+ }) {
+  const memberships = userId
+    ? await client.query('SELECT workspace_id FROM workspace_members WHERE user_id=$1', [userId])
+    : { rows: [] };
+  const workspaceIds = memberships.rows.length
+    ? memberships.rows.map((row) => row.workspace_id)
+    : [null];
+  for (const workspaceId of workspaceIds) {
+   await recordAuditEvent(client, {
+    workspaceId,
+    actorId: userId,
+    actorName: displayName || email || 'Unknown account',
+    action,
+    targetType: 'authentication',
+    detail: { ...(email ? { email } : {}), ...detail },
+    ipAddress: clientAddress(req),
+    result,
+   });
+  }
+ }
  function rateLimited(map,key,limit,windowMs){const now=Date.now();const recent=(map.get(key)||[]).filter(at=>now-at<windowMs);recent.push(now);map.set(key,recent);return recent.length>limit;}
   app.get('/api/auth/status', async (req, res) => {
     try {
@@ -97,6 +121,15 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
     const address = clientAddress(req);
     if (rateLimited(signInAttempts, address, 10, 15 * 60 * 1000)) {
       res.set('Retry-After', '900');
+      try {
+        await write(pool, (client) => recordAuthenticationEvent(client, req, {
+          action: 'sign_in_rate_limited',
+          result: 'failure',
+        }));
+      } catch (error) {
+        console.error('Rate-limited sign-in audit failed:', error);
+        return res.status(503).json({ error: 'Sign-in is temporarily unavailable.' });
+      }
       return res.status(429).json({ error: 'Too many sign-in attempts.' });
     }
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
@@ -107,14 +140,39 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
     );
     const user = result.rows[0];
     if (!user || !verifyPassword(password, user.password_hash)) {
+      try {
+        await write(pool, (client) => recordAuthenticationEvent(client, req, {
+          userId: user?.id || null,
+          email,
+          displayName: user?.display_name || '',
+          action: 'sign_in_failure',
+          result: 'failure',
+        }));
+      } catch (error) {
+        console.error('Failed sign-in audit could not be recorded:', error);
+        return res.status(503).json({ error: 'Sign-in is temporarily unavailable.' });
+      }
       return res.status(401).json({ error: 'Email or password is incorrect.' });
     }
     const token = crypto.randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    await pool.query(
-      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
-      [user.id, hashSecret(token), expiresAt],
-    );
+    try {
+      await write(pool, async (client) => {
+        await client.query(
+          'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+          [user.id, hashSecret(token), expiresAt],
+        );
+        await recordAuthenticationEvent(client, req, {
+          userId: user.id,
+          email: user.email,
+          displayName: user.display_name,
+          action: 'sign_in_success',
+        });
+      });
+    } catch (error) {
+      console.error('Successful sign-in could not be recorded:', error);
+      return res.status(503).json({ error: 'Sign-in is temporarily unavailable.' });
+    }
     setSessionCookie(res, token, expiresAt);
     return res.json({ user: { id: user.id, email: user.email, displayName: user.display_name } });
   });
@@ -125,13 +183,26 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
     if (!email) return res.json(generic);
     try {
       const found = await pool.query('SELECT id,email FROM users WHERE email=$1', [email]);
+      let token = '';
       if (found.rowCount) {
-        const token = crypto.randomBytes(32).toString('base64url');
-        await pool.query(
-          `INSERT INTO password_resets (user_id,token_hash,expires_at)
-           VALUES ($1,$2,now()+interval '1 hour')`,
-          [found.rows[0].id, hashSecret(token)],
-        );
+        token = crypto.randomBytes(32).toString('base64url');
+      }
+      await write(pool, async (client) => {
+        if (found.rowCount) {
+          await client.query(
+            `INSERT INTO password_resets (user_id,token_hash,expires_at)
+             VALUES ($1,$2,now()+interval '1 hour')`,
+            [found.rows[0].id, hashSecret(token)],
+          );
+        }
+        await recordAuthenticationEvent(client, req, {
+          userId: found.rows[0]?.id || null,
+          email,
+          displayName: found.rows[0]?.email || '',
+          action: 'request_password_reset',
+        });
+      });
+      if (found.rowCount) {
         if (emailService) {
           try {
             const sent = await emailService.sendPasswordReset({ email: found.rows[0].email, token });
@@ -140,14 +211,10 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
             console.error('Password reset email could not be sent:', error);
           }
         }
-        await pool.query(
-          `INSERT INTO audit_log (actor_id,actor_name,action,target_type,target_id)
-           VALUES ($1,$2,$3,$4,$5)`,
-          [found.rows[0].id, found.rows[0].email, 'request_password_reset', 'user', found.rows[0].id],
-        );
       }
     } catch (error) {
-      console.error(error);
+      console.error('Password reset request audit failed:', error);
+      return res.status(503).json({ error: 'Password reset is temporarily unavailable.' });
     }
     return res.json(generic);
   });
@@ -178,6 +245,21 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
         'UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
         [reset.rows[0].user_id],
       );
+      await recordAuthenticationEvent(client, req, {
+        userId: reset.rows[0].user_id,
+        email: reset.rows[0].email,
+        action: 'use_password_reset',
+      });
+      await recordAuthenticationEvent(client, req, {
+        userId: reset.rows[0].user_id,
+        email: reset.rows[0].email,
+        action: 'password_change',
+      });
+      await recordAuthenticationEvent(client, req, {
+        userId: reset.rows[0].user_id,
+        email: reset.rows[0].email,
+        action: 'session_revoked',
+      });
       await client.query('COMMIT');
       clearSessionCookie(res);
       return res.json({ ok: true });
@@ -191,8 +273,28 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
   });
 
   app.post('/api/auth/logout', async (req, res) => {
-    if (req.sessionId) {
-      await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [req.sessionId]);
+    if (req.sessionId || req.user) {
+      await write(pool, async (client) => {
+        if (req.sessionId) {
+          await client.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [req.sessionId]);
+          if (req.user) {
+            await recordAuthenticationEvent(client, req, {
+              userId: req.user.id,
+              email: req.user.email,
+              displayName: req.user.displayName,
+              action: 'session_revoked',
+            });
+          }
+        }
+        if (req.user) {
+          await recordAuthenticationEvent(client, req, {
+            userId: req.user.id,
+            email: req.user.email,
+            displayName: req.user.displayName,
+            action: 'sign_out',
+          });
+        }
+      });
     }
     clearSessionCookie(res);
     return res.json({ ok: true });

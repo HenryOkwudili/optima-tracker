@@ -154,14 +154,33 @@ module.exports = function registerIntegrationRoutes(
   registerRoute(app, 'delete', '/api/workspaces/:workspaceId/api-tokens/:tokenId', requireUser, async (req, res) => {
     const membership = await workspaceMembership(pool, req.params.workspaceId, req.user.id);
     if (!membership) return res.status(404).json({ error: 'That API token was not found.' });
-    const revoked = await pool.query(
-      `UPDATE api_tokens SET revoked_at=now()
-       WHERE id=$1 AND workspace_id=$2 AND revoked_at IS NULL
-         AND (user_id=$3 OR $4 IN ('admin','owner'))
-       RETURNING id`,
-      [req.params.tokenId, req.params.workspaceId, req.user.id, membership.role],
-    );
-    if (!revoked.rowCount) return res.status(404).json({ error: 'That API token was not found.' });
+    const revoked = await write(pool, async (client) => {
+      const result = await client.query(
+        `UPDATE api_tokens SET revoked_at=now()
+         WHERE id=$1 AND workspace_id=$2 AND revoked_at IS NULL
+           AND (user_id=$3 OR $4 IN ('admin','owner'))
+         RETURNING id`,
+        [req.params.tokenId, req.params.workspaceId, req.user.id, membership.role],
+      );
+      if (!result.rowCount) return null;
+      await recordAuditEvent(client, {
+        workspaceId: req.params.workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'revoke_api_token',
+        targetType: 'api_token',
+        targetId: result.rows[0].id,
+      });
+      await emitDomainEvent(client, {
+        workspaceId: req.params.workspaceId,
+        eventType: 'api_token.revoked',
+        aggregateType: 'api_token',
+        aggregateId: result.rows[0].id,
+        payload: {},
+      });
+      return result.rows[0];
+    });
+    if (!revoked) return res.status(404).json({ error: 'That API token was not found.' });
     res.json({ ok: true });
   });
 

@@ -1,7 +1,7 @@
 # Gap Analysis
 
-Recomputed after INT Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 50 Done, 65 Partial, 113 Missing, 0 Divergent.
+Recomputed after ADM Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
+Current ACTUAL totals across 228 requirement rows: 51 Done, 65 Partial, 112 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -160,7 +160,7 @@ Current ACTUAL totals across 228 requirement rows: 50 Done, 65 Partial, 113 Miss
 | FR-INT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-INT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-INT-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-ADM-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-01 | Built | Done | Workspace Admins/Owners can search and filter append-only events by actor, action, target and date, page through results, and export CSV. Audit records include actor, action, time, IP address and result; sign-in success/failure, role changes, project exports, API-token revocation and audit exports are logged. Records are retained indefinitely (at least the required 12 months). | `workspace audit log filters and exports events and keeps project exports auditable`; `first-account setup creates owner and workspace with a secure session`; `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` (light/dark axe coverage for UI states) |
 | FR-ADM-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-ADM-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-ADM-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |

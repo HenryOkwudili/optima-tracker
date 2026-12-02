@@ -60,8 +60,16 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
         [created.rows[0].id, req.user.id, 'owner'],
       );
       await ensureWorkspaceDefaults(client, created.rows[0].id);
-      await client.query('COMMIT');
       const workspace = created.rows[0];
+      await recordAuditEvent(client, {
+        workspaceId: workspace.id,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'create_workspace',
+        targetType: 'workspace',
+        targetId: workspace.id,
+      });
+      await client.query('COMMIT');
       res.status(201).json({
         workspace: { id: workspace.id, name: workspace.name, timezone: workspace.timezone, role: 'owner' },
       });
@@ -150,15 +158,20 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
     if (target.role === 'owner' && ownerCount.rows[0].count <= 1) {
       return res.status(409).json({ error: 'A workspace must keep at least one Owner.' });
     }
-    await pool.query(
-      'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
-      [workspaceId, memberId],
-    );
-    await pool.query(
-      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [workspaceId, req.user.id, req.user.displayName, 'remove_member', 'member', memberId],
-    );
+    await write(pool, async (client) => {
+      await client.query(
+        'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+        [workspaceId, memberId],
+      );
+      await recordAuditEvent(client, {
+        workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'remove_member',
+        targetType: 'member',
+        targetId: memberId,
+      });
+    });
     res.json({ ok: true });
   });
 
@@ -175,10 +188,20 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
         return res.status(409).json({ error: 'The last Owner cannot leave.' });
       }
     }
-    await pool.query(
-      'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
-      [workspaceId, req.user.id],
-    );
+    await write(pool, async (client) => {
+      await client.query(
+        'DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+        [workspaceId, req.user.id],
+      );
+      await recordAuditEvent(client, {
+        workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'leave_workspace',
+        targetType: 'member',
+        targetId: req.user.id,
+      });
+    });
     res.json({ ok: true });
   });
 
@@ -230,18 +253,23 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
     const workspace = workspaceResult.rows[0];
     if (!workspace || workspace.deleted_at) return res.status(404).json({ error: 'That workspace was not found.' });
     if (name !== workspace.name) return res.status(400).json({ error: 'Type the exact workspace name to delete it.' });
-    await pool.query(
-      `UPDATE workspaces
-       SET deleted_at=now(), purge_at=now()+interval '14 days', updated_at=now()
-       WHERE id=$1`,
-      [workspaceId],
-    );
-    await pool.query(
-      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [workspaceId, req.user.id, req.user.displayName, 'delete', 'workspace', workspaceId,
-        JSON.stringify({ name: workspace.name })],
-    );
+    await write(pool, async (client) => {
+      await client.query(
+        `UPDATE workspaces
+         SET deleted_at=now(), purge_at=now()+interval '14 days', updated_at=now()
+         WHERE id=$1`,
+        [workspaceId],
+      );
+      await recordAuditEvent(client, {
+        workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'delete_workspace',
+        targetType: 'workspace',
+        targetId: workspaceId,
+        detail: { name: workspace.name },
+      });
+    });
     return res.json({ ok: true, restoreBefore: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString() });
   });
 
@@ -259,11 +287,14 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
       [workspaceId],
     );
     if (!restored.rowCount) return res.status(404).json({ error: 'That workspace cannot be restored.' });
-    await pool.query(
-      `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id)
-       VALUES ($1,$2,$3,$4,$5,$6)`,
-      [workspaceId, req.user.id, req.user.displayName, 'restore', 'workspace', workspaceId],
-    );
+    await write(pool, (client) => recordAuditEvent(client, {
+      workspaceId,
+      actorId: req.user.id,
+      actorName: req.user.displayName,
+      action: 'restore_workspace',
+      targetType: 'workspace',
+      targetId: workspaceId,
+    }));
     return res.json({ workspace: restored.rows[0] });
   });
 

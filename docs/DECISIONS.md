@@ -58,6 +58,10 @@ Webhook signing secrets are encrypted using `WEBHOOK_ENCRYPTION_KEY`, a base64-e
 
 Automation rules are project-scoped, editable by Admins/Owners, and limited to 50 per project. Domain events enqueue unique jobs; workers apply a bounded supported action set, record the automation actor in task history/audit, cap each rule at 100 runs per minute and stop chains at depth five. Run records are deleted after 30 days. FR-AUTO-03 is Done. FR-AUTO-01/02 are Partial: due-date schedules, templates, workspace scope, nested condition groups, and several specified actions remain unimplemented; FR-AUTO-04..06 remain Missing.
 
+## ADM Must module
+
+The shared append-only `audit_log` remains the system of record. Request IP and success/failure outcome are captured for new events; authentication, role changes, project imports/exports, token lifecycle and audit exports are logged. Admins/Owners can filter by actor/action/target/date, browse 200-row pages and export all matching records as CSV. Entries are retained indefinitely rather than purged; this exceeds the BRD's 12-month minimum without weakening append-only semantics.
+
 ## PRJ Must module (2 December 2026)
 
 FR-PRJ-01 through FR-PRJ-06 were all missing from `backup/pre-copilot`: that baseline has no project route, project migration, or project UI/navigation. The current module adds workspace-scoped project and status/label persistence, project task numbering, lifecycle routes, and the Projects workspace UI. The `docs.project_id` column introduced as `text` by migration 003 is retained for compatibility; project UUIDs are stored there as text, while project/status/label relations use UUID columns. Queries explicitly cast project UUID parameters when comparing against that legacy text column.

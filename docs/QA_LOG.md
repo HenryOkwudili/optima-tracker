@@ -22,7 +22,8 @@
 - Current after IMP Must work: 47 Done, 57 Partial, 124 Missing, 0 Divergent (228 rows). FR-IMP-01/03 are Done; FR-IMP-02 is Partial because the original close-out source dataset and claimable-placeholder member flow are absent.
 - Current after INT Must work: 49 Done, 61 Partial, 118 Missing, 0 Divergent (228 rows). FR-INT-01/02 are Partial; BRL-17 and T-19 are Done; BRL-25 and T-15 are Partial.
 - Current after AUTO Must work: 50 Done, 65 Partial, 113 Missing, 0 Divergent (228 rows). FR-AUTO-01/02 are Partial and FR-AUTO-03 is Done; FR-AUTO-04..06 remain Missing.
-- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. Current validation has 46 `node:test` cases, 94 Playwright cases and 116 axe scans; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
+- Current after ADM Must work: 51 Done, 65 Partial, 112 Missing, 0 Divergent (228 rows). FR-ADM-01 is Done; FR-ADM-02..06 remain Missing.
+- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. Current validation has 47 `node:test` cases, 100 Playwright cases and 122 axe scans; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
 ## Phase 1
@@ -81,6 +82,13 @@
 - Rules are project-scoped and Admin/Owner-managed. Task-created/imported, task-history field changes and comments enqueue durable jobs; the worker applies status, priority or due-date actions, records automation-attributed history and audit entries, and logs success/failure/skips. It enforces 50 rules per project, 100 runs per rule/minute, chain depth 5, and 30-day run-log retention.
 - `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits` covers test-before-save without mutation, worker success within the 10-second threshold, Viewer denial, cross-workspace/unknown project 404 equivalence, loop suppression, rate limiting, failure reasons and log retention.
 - Browser/axe coverage: `project automation rules can be tested, created, paused and audited`, `project automation loading errors are retryable`, and `project viewers can read but cannot change automation rules` pass in light and dark themes; all six axe scans pass without serious/critical findings. `npm test`: 46 passed; `npm run test:e2e`: 94 passed; `npm run build`: PASS.
+
+## ADM Must module
+- FR-ADM-01 is Done; FR-ADM-02..06 remain Missing. Existing append-only audit storage was extended with request IP and success/failure result fields. Auth events, role changes, member/workspace actions, project imports/exports, API-token creation/revocation, webhook/automation changes and audit exports now use the shared audit writer where implemented.
+- Admins and Owners can filter by actor, action, target and date, page through the audit list, and export all filtered events as CSV. The UI provides loading, empty, retryable error and visible Viewer-denied states. Audit entries are immutable and retained indefinitely, meeting the BRD's 12-month minimum.
+- API evidence: `workspace audit log filters and exports events and keeps project exports auditable` verifies filters, date validation, 200-row pagination, CSV export, export logging, source IP, permission denial, foreign/unknown workspace 404 equivalence and foreign/unknown project export 404 equivalence. Auth tests verify sign-in success/failure and sign-out logging; token lifecycle tests verify create/revoke audit entries.
+- Browser/axe evidence: `workspace audit log filters and exports`, `workspace audit log has a visible denied state for viewers`, and `workspace audit log loading failures can be retried` pass in light and dark themes. All six scans report no serious/critical violations. Project CSV/Excel export tests also pass with export audit calls.
+- Validation: `TEST_DATABASE_URL=postgresql:///optima_brd_test npm test` — 47 passed; `npm run test:e2e` — 100 passed; `npm run build` — PASS.
 
 ## Server structure refactor
 - Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.

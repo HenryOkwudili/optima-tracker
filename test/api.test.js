@@ -540,6 +540,23 @@ test('first-account setup creates owner and workspace with a secure session', as
   assert.equal(login.status, 200);
   const loginCookie = login.headers.get('set-cookie');
   assert.ok(loginCookie);
+  const failedLogin = await fetch(base + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'wrong-password' }),
+  });
+  assert.equal(failedLogin.status, 401);
+  const authEvents = await pool.query(
+    `SELECT action,result,ip_address::text AS ip_address
+     FROM audit_log
+     WHERE workspace_id=$1 AND actor_id=$2
+       AND action IN ('sign_in_success','sign_in_failure','sign_out')`,
+    [legacyWorkspaceId, initialSetup.body.user.id],
+  );
+  assert.deepEqual(new Set(authEvents.rows.map((row) => row.action)), new Set([
+    'sign_in_success', 'sign_in_failure', 'sign_out',
+  ]));
+  assert.ok(authEvents.rows.every((row) => row.ip_address && row.result === (row.action === 'sign_in_failure' ? 'failure' : 'success')));
 
   const preferences = await fetch(base + '/api/notifications/preferences', {
     headers: { Cookie: loginCookie.split(';')[0] },
@@ -1411,6 +1428,13 @@ test('public API tokens enforce workspace/project scopes, idempotency, rate head
     headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
   });
   assert.equal(revoked.status, 200);
+  const tokenAudit = await pool.query(
+    `SELECT action FROM audit_log
+     WHERE workspace_id=$1 AND target_id=$2
+       AND action IN ('create_api_token','revoke_api_token')`,
+    [fixture.workspaceId, createdToken.json.apiToken.id],
+  );
+  assert.deepEqual(new Set(tokenAudit.rows.map((row) => row.action)), new Set(['create_api_token', 'revoke_api_token']));
   const afterRevoke = await api(
     'GET',
     `${root}/projects`.replace('/api/workspaces', '/api/v1/workspaces'),
@@ -3567,4 +3591,85 @@ test('My Tasks and Inbox aggregate assigned work only across the caller membersh
   assert.ok(!memberTasks.json.tasks.some((item) => [
     overdueTaskId, todayTaskId, upcomingTaskId, noDateTaskId, doneTaskId,
   ].includes(item.id)));
+});
+
+test('workspace audit log filters and exports events and keeps project exports auditable', async () => {
+  const fixture = await createProjectFixture('Audit log');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+  const projectExport = await api('POST', `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/exports`, {
+    body: { format: 'csv' },
+    headers,
+  });
+  assert.equal(projectExport.status, 201);
+
+  const query = new URLSearchParams({
+    actor: 'Owner',
+    action: 'export_project_tasks',
+    target: fixture.project.id,
+  });
+  const audit = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log?${query}`, { headers });
+  assert.equal(audit.status, 200);
+  assert.equal(audit.json.entries.length, 1);
+  assert.equal(audit.json.entries[0].action, 'export_project_tasks');
+  assert.equal(audit.json.entries[0].target_id, fixture.project.id);
+  assert.equal(audit.json.entries[0].result, 'success');
+  assert.ok(audit.json.entries[0].ip_address);
+  assert.equal(audit.json.retentionMonthsMinimum, 12);
+  const today = new Date().toISOString().slice(0, 10);
+  const dateFiltered = await api(
+    'GET',
+    `/api/workspaces/${fixture.workspaceId}/audit-log?from=${today}&to=${today}&action=export_project_tasks`,
+    { headers },
+  );
+  assert.equal(dateFiltered.status, 200);
+  assert.equal(dateFiltered.json.entries.length, 1);
+
+  const csv = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log/export.csv?action=export_project_tasks`, { headers });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  const loggedExport = await pool.query(
+    `SELECT 1 FROM audit_log
+     WHERE workspace_id=$1 AND actor_id=$2 AND action='export_audit_log'`,
+    [fixture.workspaceId, fixture.ownerId],
+  );
+  assert.equal(loggedExport.rowCount, 1);
+  await pool.query(
+    `INSERT INTO audit_log (workspace_id,actor_id,actor_name,action,target_type,target_id,detail)
+     SELECT $1,$2,'Owner','pagination_test','test',value::text,'{}'::jsonb
+     FROM generate_series(1,201) AS value`,
+    [fixture.workspaceId, fixture.ownerId],
+  );
+  const firstPage = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log?action=pagination_test`, { headers });
+  assert.equal(firstPage.json.entries.length, 200);
+  assert.equal(firstPage.json.nextOffset, 200);
+  const secondPage = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log?action=pagination_test&offset=200`, { headers });
+  assert.equal(secondPage.json.entries.length, 1);
+  assert.equal(secondPage.json.nextOffset, null);
+
+  const invalidDate = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log?from=2026-02-30`, { headers });
+  assert.equal(invalidDate.status, 400);
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'audit-viewer');
+  const denied = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log`, {
+    headers: { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(denied.status, 403);
+
+  const other = await createProjectFixture('Foreign audit log');
+  const foreignMember = await addWorkspaceRole(other.workspaceId, 'member', 'audit-foreign');
+  const foreignHeaders = { Cookie: foreignMember.cookie, 'X-Workspace-Id': other.workspaceId };
+  const foreign = await api('GET', `/api/workspaces/${fixture.workspaceId}/audit-log`, { headers: foreignHeaders });
+  const unknown = await api('GET', '/api/workspaces/00000000-0000-4000-8000-000000000000/audit-log', { headers: foreignHeaders });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.json, unknown.json);
+
+  const foreignProjectExport = await api('POST', `/api/workspaces/${other.workspaceId}/projects/${fixture.project.id}/exports`, {
+    body: { format: 'xlsx' },
+    headers: foreignHeaders,
+  });
+  const unknownProjectExport = await api('POST', `/api/workspaces/${other.workspaceId}/projects/00000000-0000-4000-8000-000000000000/exports`, {
+    body: { format: 'xlsx' },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreignProjectExport.status, 404);
+  assert.deepEqual(foreignProjectExport.json, unknownProjectExport.json);
 });
