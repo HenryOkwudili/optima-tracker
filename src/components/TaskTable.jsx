@@ -55,8 +55,6 @@ function CustomFieldControls({
   customFields,
   filters,
   onFilter,
-  groupFieldId,
-  onGroup,
   sortFieldId,
   onSort,
   sortDirection,
@@ -67,12 +65,6 @@ function CustomFieldControls({
   return (
     <div aria-label="Custom field view controls" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-[#242a33] dark:bg-[#14171c]">
       <div className="flex flex-wrap gap-3">
-        <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Group by field
-          <select aria-label="Group by custom field" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onGroup(event.target.value)} value={groupFieldId}>
-            <option value="">No grouping</option>
-            {customFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
-          </select>
-        </label>
         <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort by field
           <select aria-label="Sort by custom field" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onSort(event.target.value)} value={sortFieldId}>
             <option value="">Default order</option>
@@ -125,11 +117,17 @@ export default function TaskTable({
   sortDir,
   onSort,
   customFields = [],
+  labels = [],
+  members = [],
+  onAssignee,
 }) {
   const [fieldFilters, setFieldFilters] = useState({});
-  const [groupFieldId, setGroupFieldId] = useState('');
+  const [groupBy, setGroupBy] = useState('');
   const [sortFieldId, setSortFieldId] = useState('');
   const [sortDirection, setSortDirection] = useState('asc');
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [visibleRowCount, setVisibleRowCount] = useState(100);
   const filteredTasks = tasks.filter((task) => customFields.every((field) => {
     const filter = fieldFilters[field.id];
     if (!filter) return true;
@@ -151,25 +149,44 @@ export default function TaskTable({
       : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
     return sortDirection === 'asc' ? compared : -compared;
   });
-  const groupField = customFields.find((field) => field.id === groupFieldId);
-  const taskGroups = groupField
+  const groupField = customFields.find((field) => field.id === groupBy);
+  const groupLabel = groupField?.name || ({
+    status: 'Status',
+    assignee: 'Assignee',
+    priority: 'Priority',
+    label: 'Label',
+  }[groupBy] || '');
+  const taskGroups = groupBy
     ? [...orderedTasks.reduce((groups, task) => {
-      const value = task.customFieldValues?.[groupField.id];
-      const key = value === undefined || value === null ? '' : String(value);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(task);
+      let values;
+      if (groupField) {
+        const value = task.customFieldValues?.[groupField.id];
+        values = [value === undefined || value === null ? '' : String(value)];
+      } else if (groupBy === 'label') {
+        const taskLabels = (task.labelIds || []).map((id) => labels.find((label) => label.id === id)?.name).filter(Boolean);
+        values = taskLabels.length ? taskLabels : [''];
+      } else if (groupBy === 'status') values = [STATUSES.find((status) => status.value === task.status)?.label || task.status || ''];
+      else if (groupBy === 'assignee') values = [task.owner || ''];
+      else values = [{ urgent: 'Urgent', high: 'High', med: 'Medium', low: 'Low', none: 'None' }[task.priority] || task.priority || ''];
+      for (const value of values) {
+        const key = value || '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(task);
+      }
       return groups;
     }, new Map())].map(([value, groupedTasks]) => ({ value, tasks: groupedTasks }))
     : [{ value: '', tasks: orderedTasks }];
+  const visibleTaskIds = new Set(orderedTasks.slice(0, visibleRowCount).map((task) => task.id));
+  const visibleIds = orderedTasks.slice(0, visibleRowCount).map((task) => task.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  const visibleRowTotal = Math.min(visibleRowCount, orderedTasks.length);
   const fieldControls = customFields.length > 0 && (
     <CustomFieldControls
       customFields={customFields}
       filters={fieldFilters}
-      groupFieldId={groupFieldId}
       onClear={() => setFieldFilters({})}
       onDirection={setSortDirection}
       onFilter={(id, value) => setFieldFilters((current) => ({ ...current, [id]: value }))}
-      onGroup={setGroupFieldId}
       onSort={setSortFieldId}
       sortDirection={sortDirection}
       sortFieldId={sortFieldId}
@@ -202,10 +219,38 @@ export default function TaskTable({
       {canWrite && <QuickAdd onQuickAdd={onQuickAdd} />}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#242a33] dark:bg-[#14171c]">
       {fieldControls}
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3 dark:border-[#242a33]">
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <input aria-label="Select all visible tasks" checked={allVisibleSelected} onChange={(event) => {
+            const checked = event.target.checked;
+            setSelectedIds((current) => {
+              const next = new Set(current);
+              for (const id of visibleIds) {
+                if (checked) next.add(id);
+                else next.delete(id);
+              }
+              return next;
+            });
+          }} type="checkbox" />
+          Select visible
+        </label>
+        <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          Group by
+          <select aria-label="Group tasks by" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => setGroupBy(event.target.value)} value={groupBy}>
+            <option value="">None</option>
+            <option value="status">Status</option>
+            <option value="assignee">Assignee</option>
+            <option value="priority">Priority</option>
+            <option value="label">Label</option>
+            {customFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
+          </select>
+        </label>
+        <span className="ml-auto text-xs text-slate-600 dark:text-slate-400" role="status">{selectedIds.size} selected · showing {visibleRowTotal} of {orderedTasks.length}</span>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[880px] border-collapse text-left">
           <thead className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:bg-[#181c22] dark:text-slate-400">
-            <tr>{columns.map(([key, label]) => (
+            <tr><th className="w-10 px-3 py-3"><span className="sr-only">Select</span></th>{columns.map(([key, label]) => (
               <th aria-sort={sortKey === key ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'} className="px-4 py-3" key={key}>
                 <button className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white" onClick={() => onSort(key)} type="button">{label}{sortKey === key && <span aria-hidden="true">{sortDir === 1 ? '↑' : '↓'}</span>}</button>
               </th>
@@ -217,13 +262,23 @@ export default function TaskTable({
           </thead>
           {taskGroups.map((group) => (
             <tbody className="divide-y divide-slate-100 dark:divide-[#242a33]" key={group.value || 'all'}>
-            {groupField && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-4 py-2 text-left" colSpan={columns.length + customFields.length}>{groupField.name}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
+            {groupBy && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-3 py-2" /><th className="px-4 py-2 text-left" colSpan={columns.length + customFields.length}><button aria-expanded={!collapsedGroups[group.value]} className="font-semibold" onClick={() => setCollapsedGroups((current) => ({ ...current, [group.value]: !current[group.value] }))} type="button">{collapsedGroups[group.value] ? '▸' : '▾'} {groupLabel}: {group.value || 'No value'} ({group.tasks.length})</button></th></tr>}
             {group.tasks.map((task) => {
+              if (!visibleTaskIds.has(task.id) || collapsedGroups[group.value]) return null;
               const children = subtasks.filter((subtask) => subtask.parent === task.id);
               const completed = children.filter((subtask) => subtask.done).length;
               const overdue = isOverdue(task);
               return (
                 <tr className="cursor-pointer transition hover:bg-slate-50/80 dark:hover:bg-[#181c22]" key={task.id} onClick={() => onOpen(task)}>
+                  <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}><input aria-label={`Select ${task.title}`} checked={selectedIds.has(task.id)} onChange={(event) => {
+                    const checked = event.target.checked;
+                    setSelectedIds((current) => {
+                      const next = new Set(current);
+                      if (checked) next.add(task.id);
+                      else next.delete(task.id);
+                      return next;
+                    });
+                  }} type="checkbox" /></td>
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">{taskNumber(task)}</td>
                   <td className="max-w-[360px] px-4 py-3">
                     <p className={`truncate text-sm font-medium text-slate-900 dark:text-slate-100 ${['done', 'merged', 'closed'].includes(task.status) ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}`}>{task.title}</p>
@@ -233,7 +288,10 @@ export default function TaskTable({
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.ws || '—'}</td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.owner || <span className="text-slate-600 dark:text-slate-400">Unassigned</span>}</td>
+                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300" onClick={(event) => event.stopPropagation()}>{canWrite && onAssignee ? <select aria-label={`Assignee for ${task.title}`} className="max-w-40 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-[#343b47] dark:text-slate-200" onChange={(event) => {
+                    const member = members.find((item) => item.id === event.target.value);
+                    onAssignee(task, member || null);
+                  }} value={task.assigneeId || ''}><option value="">Unassigned</option>{members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select> : task.owner || <span className="text-slate-600 dark:text-slate-400">Unassigned</span>}</td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs ${overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.due ? `${formatDate(task.day)} · ${task.due}` : formatDate(task.day)}</td>
                   <td className="px-4 py-3"><span className={`text-xs font-medium ${['urgent', 'high'].includes(task.priority) ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.priority === 'med' ? 'Medium' : task.priority?.[0]?.toUpperCase() + task.priority?.slice(1)}</span></td>
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
@@ -247,6 +305,7 @@ export default function TaskTable({
           ))}
         </table>
       </div>
+      {visibleRowCount < orderedTasks.length && <div className="border-t border-slate-100 p-3 text-center dark:border-[#242a33]"><button className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium hover:bg-slate-50 dark:border-[#343b47] dark:hover:bg-[#202630]" onClick={() => setVisibleRowCount((count) => count + 100)} type="button">Load 100 more tasks</button></div>}
       </div>
     </div>
   );

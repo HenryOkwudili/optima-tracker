@@ -35,6 +35,12 @@ async function mockApi(page, {
   signedIn = true,
   customFields = [],
   syncTasks = [taskFixture],
+  myTasks = [],
+  inboxReminders = [],
+  myTasksStatus = 200,
+  inboxStatus = 200,
+  myTasksDelay = 0,
+  inboxDelay = 0,
 } = {}) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -66,6 +72,25 @@ async function mockApi(page, {
         assignees: [],
         customFields,
       };
+    } else if (path === '/api/me/tasks') {
+      if (myTasksDelay) await new Promise((resolve) => setTimeout(resolve, myTasksDelay));
+      response = myTasksStatus === 200
+        ? { status: 200, body: { tasks: myTasks, groups: ['overdue', 'today', 'upcoming', 'no-date', 'done-this-week'] } }
+        : { status: myTasksStatus, body: { error: 'Your tasks are unavailable.' } };
+    } else if (path === '/api/me/inbox') {
+      if (inboxDelay) await new Promise((resolve) => setTimeout(resolve, inboxDelay));
+      response = inboxStatus === 200
+        ? { status: 200, body: { reminders: inboxReminders } }
+        : { status: inboxStatus, body: { error: 'Inbox is unavailable.' } };
+    } else if (/^\/api\/tasks\/[^/]+\/position$/.test(path) && route.request().method() === 'PUT') {
+      const taskId = path.split('/').at(-2);
+      const status = route.request().postDataJSON().status;
+      const task = myTasks.find((item) => item.id === taskId);
+      if (task) {
+        task.status = status;
+        task.group = status === 'done' ? 'done-this-week' : 'today';
+      }
+      response.body = { ok: true, status };
     } else if (path === `/api/tasks/${taskFixture.id}/comments`) {
       response.body = { comments: [] };
     } else if (path === `/api/tasks/${taskFixture.id}/history`) {
@@ -117,10 +142,13 @@ async function mockProjectApi(page, {
   projectListStatus = 200,
   listDelay = 0,
   customFieldWriteStatus = 201,
+  sprintListStatus = 200,
+  sprintListDelay = 0,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
   const tasks = [];
+  const sprints = [];
   const customFields = project?.customFields || [];
   const fieldViews = [];
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
@@ -172,6 +200,31 @@ async function mockProjectApi(page, {
       const view = { id: `field-view-${fieldViews.length + 1}`, ...input };
       fieldViews.push(view);
       return send(201, { view });
+    }
+    if (requestPath === `${projectRoot}/sprints` && method === 'GET') {
+      if (sprintListDelay) await new Promise((resolve) => setTimeout(resolve, sprintListDelay));
+      if (sprintListStatus !== 200) return send(sprintListStatus, { error: 'You do not have permission to view this backlog.' });
+      return send(200, { sprints });
+    }
+    if (requestPath === `${projectRoot}/sprints` && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to create a sprint.' });
+      const sprint = { id: `sprint-${sprints.length + 1}`, ...route.request().postDataJSON(), state: 'planned' };
+      sprints.push(sprint);
+      return send(201, { sprint });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/tasks\/[^/]+\/sprint$/.test(requestPath) && method === 'PUT') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to change this task sprint.' });
+      const taskId = requestPath.split('/').at(-2);
+      const task = tasks.find((item) => item.id === taskId);
+      if (task) task.sprintId = route.request().postDataJSON().sprintId;
+      return send(200, { ok: true, sprintId: task?.sprintId });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/tasks\/[^/]+\/story-points$/.test(requestPath) && method === 'PATCH') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to change story points.' });
+      const taskId = requestPath.split('/').at(-2);
+      const task = tasks.find((item) => item.id === taskId);
+      if (task) task.storyPoints = route.request().postDataJSON().storyPoints;
+      return send(200, { ok: true });
     }
     if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/field-views\/[^/]+$/.test(requestPath) && method === 'DELETE') {
       const viewId = requestPath.split('/').at(-1);
@@ -237,6 +290,8 @@ async function mockProjectApi(page, {
         statusId: input.statusId,
         status: 'todo',
         statusName: project.statuses.find((item) => item.id === input.statusId)?.name,
+        sprintId: null,
+        storyPoints: null,
         labels: project.labels.filter((item) => input.labelIds.includes(item.id)),
         customFieldValues: Object.fromEntries(customFields.map((field) => [
           field.id,
@@ -450,16 +505,122 @@ for (const theme of ['light', 'dark']) {
     const table = page.getByRole('table');
     await expect(table.getByRole('columnheader', { name: 'Release stage' })).toBeVisible();
     await page.getByLabel('Filter Release stage').selectOption('Open');
-    await expect(table.getByRole('cell', { name: 'Open release task' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: 'Closed release task' })).toHaveCount(0);
+    await expect(table.getByRole('row').filter({ hasText: 'Open release task' })).toBeVisible();
+    await expect(table.getByRole('row').filter({ hasText: 'Closed release task' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Clear field filters (1)' }).click();
 
     await page.getByLabel('Sort by custom field').selectOption('field-release');
     await expect(table.locator('tbody tr').first()).toContainText('Closed release task');
     await page.getByLabel('Custom field sort direction').selectOption('desc');
     await expect(table.locator('tbody tr').first()).toContainText('Open release task');
-    await page.getByLabel('Group by custom field').selectOption('field-release');
+    await page.getByLabel('Group tasks by').selectOption('field-release');
     await expect(page.getByText('Release stage: Open (1)')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project backlog supports sprint assignment and story points without serious ${theme}-theme axe findings`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], sprintListDelay: 200 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+    await expect(page.getByText('Loading backlog…')).toBeVisible();
+    await expect(page.getByText('No tasks in the backlog.')).toBeVisible();
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    await page.getByLabel('Task title').fill('Backlog candidate');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('cell', { name: 'Backlog candidate' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+
+    await page.getByLabel('Sprint name').fill('Sprint one');
+    await page.getByLabel('Sprint goal').fill('Deliver the first slice');
+    await page.getByRole('button', { name: 'Create sprint' }).click();
+    const sprint = page.getByRole('region', { name: 'Sprint one tasks' });
+    await expect(sprint).toBeVisible();
+    const backlog = page.getByRole('region', { name: 'Backlog tasks' });
+    await backlog.locator('li').dragTo(sprint);
+    await expect(sprint).toContainText('Backlog candidate');
+    await page.getByLabel('Sprint for Backlog candidate').selectOption('');
+    await expect(backlog).toContainText('Backlog candidate');
+    await page.getByLabel('Sprint for Backlog candidate').selectOption('sprint-1');
+    await expect(sprint).toContainText('Backlog candidate');
+    const storyPoints = page.getByLabel('Story points for Backlog candidate');
+    await storyPoints.fill('3.5');
+    await storyPoints.press('Tab');
+    await expect(storyPoints).toHaveValue('3.5');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`backlog permission failures and My Tasks/Inbox errors are explicit in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], sprintListStatus: 403, sprintListDelay: 200 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+    await expect(page.getByText('Loading backlog…')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('You do not have permission to view or change this backlog.');
+    await expect(page.getByText('Loading backlog…')).toHaveCount(0);
+    await expectNoSeriousAxeViolations(page);
+
+    await mockApi(page, { myTasksStatus: 403, inboxStatus: 503, myTasksDelay: 200, inboxDelay: 200 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'My Tasks' }).click();
+    await expect(page.getByText('Loading your tasks…')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Your account does not have permission');
+    await expectNoSeriousAxeViolations(page);
+    await page.getByRole('button', { name: 'Inbox' }).click();
+    await expect(page.getByText('Loading inbox…')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Inbox is unavailable.');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`My Tasks completes assigned work and Inbox shows due reminders in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const task = {
+      id: 'my-task-1',
+      title: 'Review sprint plan',
+      status: 'todo',
+      day: fixtureDay,
+      priority: 'high',
+      projectId: 'project-1',
+      projectKey: 'OPS',
+      projectName: 'Operations',
+      workspaceId: 'workspace-1',
+      workspaceName: 'Close-out',
+      number: 'OPS-11',
+      group: 'today',
+      canWrite: true,
+    };
+    const overdue = { ...task, id: 'overdue-task', title: 'Resolve overdue issue', group: 'overdue', reminder: 'overdue' };
+    const dueToday = { ...task, id: 'due-today-task', title: 'Review release', reminder: 'due-today' };
+    await mockApi(page, { myTasks: [task], inboxReminders: [overdue, dueToday], myTasksDelay: 200, inboxDelay: 200 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'My Tasks' }).click();
+    await expect(page.getByText('Loading your tasks…')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My Tasks' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Today tasks' })).toContainText('Review sprint plan');
+    await page.getByLabel('Mark Review sprint plan complete').check();
+    await expect(page.getByRole('region', { name: 'Done this week tasks' })).toContainText('Review sprint plan');
+    await expectNoSeriousAxeViolations(page);
+    await page.getByRole('button', { name: 'Inbox' }).click();
+    await expect(page.getByText('Loading inbox…')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Resolve overdue issue');
+    await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Due today');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`My Tasks and Inbox show explicit empty states in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockApi(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'My Tasks' }).click();
+    await expect(page.getByRole('heading', { name: 'No assigned tasks' })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+    await page.getByRole('button', { name: 'Inbox' }).click();
+    await expect(page.getByRole('heading', { name: 'You are all caught up' })).toBeVisible();
     await expectNoSeriousAxeViolations(page);
   });
 
@@ -543,6 +704,7 @@ test('theme controls switch the page and sidebar even when the OS prefers dark',
     shell: 'rgb(244, 245, 247)',
     sidebar: 'rgb(255, 255, 255)',
   });
+  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
   await expectNoSeriousAxeViolations(page);
 
   await page.reload();

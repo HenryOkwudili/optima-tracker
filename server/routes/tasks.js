@@ -9,6 +9,7 @@ const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WRITER_ROLES = ['member', 'admin', 'owner'];
+const BOARD_STATUSES = new Set(['todo', 'doing', 'done', 'merged', 'closed']);
 
 module.exports = function registerTaskRoutes(app, { pool, requireUser, workspaceMembership }) {
   async function loadScopedTask(req, res, { includeDeleted = false } = {}) {
@@ -43,6 +44,104 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
     res.status(403).json({ error: 'You do not have permission to change this task.' });
     return false;
   }
+
+  app.put('/api/tasks/:taskId/position', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    if (task.archived_at) return res.status(409).json({ error: 'This project is archived and read-only.' });
+    const status = req.body?.status ?? task.data.status ?? 'todo';
+    const beforeTaskId = req.body?.beforeTaskId ?? null;
+    if (!BOARD_STATUSES.has(status) || (beforeTaskId !== null && typeof beforeTaskId !== 'string')) {
+      return res.status(400).json({ error: 'Choose a valid board status and position.' });
+    }
+    if (beforeTaskId === task.id) return res.status(400).json({ error: 'A task cannot be positioned before itself.' });
+    try {
+      const { result, rev } = await write(pool, async (client) => {
+        const lockedTask = await client.query(
+          `SELECT data FROM docs
+           WHERE coll='tasks' AND id=$1 AND workspace_id=$2 AND project_id=$3
+             AND deleted_at IS NULL
+           FOR UPDATE`,
+          [task.id, task.workspace_id, task.project_id],
+        );
+        if (!lockedTask.rowCount) return { statusCode: 404 };
+        const currentData = lockedTask.rows[0].data;
+        const category = status === 'todo' ? 'todo' : status === 'doing' ? 'active' : 'done';
+        const projectStatus = await client.query(
+          `SELECT id FROM project_statuses
+           WHERE project_id=$1 AND category=$2 ORDER BY position LIMIT 1`,
+          [task.project_id, category],
+        );
+        if (!projectStatus.rowCount) return { statusCode: 400 };
+        const siblings = await client.query(
+          `SELECT id,data FROM docs
+           WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2 AND id<>$3
+             AND deleted_at IS NULL AND COALESCE(data->>'status','todo')=$4
+           ORDER BY
+             CASE WHEN COALESCE(data->>'boardOrder','') ~ '^-?[0-9]+$'
+               THEN (data->>'boardOrder')::bigint END NULLS LAST,
+             project_number NULLS LAST,created_at,id
+           FOR UPDATE`,
+          [task.workspace_id, task.project_id, task.id, status],
+        );
+        const ordered = siblings.rows.map((row) => ({ id: row.id, data: row.data }));
+        const insertAt = beforeTaskId === null ? ordered.length : ordered.findIndex((row) => row.id === beforeTaskId);
+        if (insertAt < 0) return { statusCode: 404 };
+        ordered.splice(insertAt, 0, { id: task.id, data: currentData });
+        const isFinished = ['done', 'merged', 'closed'].includes(status);
+        for (const [position, row] of ordered.entries()) {
+          const wasFinished = ['done', 'merged', 'closed'].includes(row.data.status);
+          const updatedData = {
+            ...row.data,
+            status,
+            boardOrder: position,
+            doneAt: isFinished ? (wasFinished ? row.data.doneAt || Date.now() : Date.now()) : null,
+          };
+          await client.query(
+            `UPDATE docs SET data=$4::jsonb,project_status_id=$5,updated_at=now()
+             WHERE coll='tasks' AND id=$1 AND workspace_id=$2 AND project_id=$3`,
+            [row.id, task.workspace_id, task.project_id, JSON.stringify(updatedData), projectStatus.rows[0].id],
+          );
+        }
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'updated',
+          changes: [
+            { field: 'status', before: currentData.status, after: status },
+            { field: 'boardOrder', before: currentData.boardOrder, after: insertAt },
+          ],
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'move_task_on_board',
+          targetType: 'task',
+          targetId: task.id,
+          detail: { status, boardOrder: insertAt },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.board_position_changed',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { status, boardOrder: insertAt },
+          destination: 'domain',
+        });
+        return { statusCode: 200, boardOrder: insertAt, status };
+      });
+      if (result.statusCode === 404) return res.status(404).json({ error: 'That task position was not found.' });
+      if (result.statusCode === 400) return res.status(400).json({ error: 'This project has no matching board status.' });
+      res.json({ ok: true, boardOrder: result.boardOrder, status: result.status, rev });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not move the task.' });
+    }
+  });
 
   app.get('/api/tasks/:taskId/custom-fields', requireUser, async (req, res) => {
     const task = await loadScopedTask(req, res);

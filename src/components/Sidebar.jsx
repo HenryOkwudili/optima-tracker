@@ -30,7 +30,7 @@ function FilterButton({ active, collapsed, count, label, onClick, color = 'bg-sl
 export default function Sidebar({ tasks, workstreams, owners, workstream, owner, onWorkstream, onOwner, onAddWorkstream, onAddOwner, onManageOptions, theme, onTheme, collapsed = false, onCollapse, page = 'tracker', onPageChange = () => {} }) {
   const countsFor = (property, value) => tasks.filter((task) => property === 'all' || task[property] === value).length;
   const workstreamTasks = workstream === 'all' ? tasks : tasks.filter((task) => task.ws === workstream);
-  const heading = 'px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.16em] text-slate-400';
+  const heading = 'px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.16em] text-slate-500 dark:text-slate-400';
   const addButton = 'grid size-7 shrink-0 place-items-center rounded-md bg-[#86bc25] text-slate-950 transition-colors hover:bg-[#97cf2e]';
 
   return (
@@ -44,6 +44,8 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
           {[
             ['tracker', 'Daily tracker'],
             ['projects', 'Projects'],
+            ['my-tasks', 'My Tasks'],
+            ['inbox', 'Inbox'],
           ].map(([value, label]) => (
             <button
               aria-current={page === value ? 'page' : undefined}
@@ -53,7 +55,7 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
               title={collapsed ? label : undefined}
               type="button"
             >
-              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded bg-slate-700 text-xs">{value === 'projects' ? 'P' : 'T'}</span>
+              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded bg-slate-700 text-xs">{({ tracker: 'T', projects: 'P', 'my-tasks': 'M', inbox: 'I' })[value]}</span>
               {!collapsed && label}
             </button>
           ))}

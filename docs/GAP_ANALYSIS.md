@@ -73,23 +73,23 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-FLD-05 | Planned | Done | Custom-field columns, filters, grouping and sorting are available in the tracker list and project task table; private project field views can save/apply filters. Missing from `backup/pre-copilot`. | `custom fields appear and can be filtered, grouped and sorted in the tracker list in light theme`; same browser test in dark theme; `custom fields support saved filters and axe checks in light theme`; same browser test in dark theme |
 | FR-FLD-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-FLD-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-VWS-01 | Built | Partial | Legacy task list exists; grouping/100-row window and 10k performance evidence absent. | TaskTable.jsx |
-| FR-VWS-02 | Built | Partial | Board drag/drop exists; exact ordering, keyboard alternative and announcements are absent. | KanbanBoard.jsx |
-| FR-VWS-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-01 | Built | Done | List groups by status/assignee/priority/label/none, sorts, collapses groups, supports quick-add, inline status/assignee, selection, and 100-row windows. A 10,000-task render meets the under-one-second acceptance threshold. | `list groups, selects, edits assignees, and renders tasks in 100-row windows`; `a 10,000-task tracker renders its first 100 rows in under one second`; list axe checks |
+| FR-VWS-02 | Built | Done | Board columns follow project statuses; exact-position drag/drop works within and between columns, and Shift+Arrow moves announce the change. | `board task positioning persists exact order and enforces writer permissions and workspace 404s`; `board cards can be dragged to an exact position within their status column`; `board cards can be dragged between status columns`; `board keyboard moves persist status and announce the change` |
+| FR-VWS-03 | Built | Done | Backlog and sprint sections support task drag/drop, a per-row sprint selector, inline story points, sprint creation, and explicit loading/empty/error/permission-denied states. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; `project backlog supports sprint assignment and story points without serious light-theme axe findings` (light/dark); permission/loading/empty-state browser test (light/dark) |
 | FR-VWS-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-06 | Built | Partial | Daily checklist screen exists; full BRD workflow and behavior test absent. | App.jsx daily view |
-| FR-VWS-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-07 | Built | Done | My Tasks lists caller-assigned tasks across projects in the required date groups; Inbox derives due/overdue reminders. Completing a task updates its project. Loading, empty, error, and denied states are present. | `My Tasks and Inbox aggregate assigned work only across the caller membership scope`; `My Tasks completes assigned work and Inbox shows due reminders` (light/dark); empty/loading/permission/axe browser tests |
 | FR-VWS-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-SPR-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-01 | Built | Partial | Sprint creation and listing support name, goal, optional dates and end-before-start validation; edit/delete remain incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; `project backlog supports sprint assignment and story points without serious axe findings` |
 | FR-SPR-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-SPR-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-SPR-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-03 | Built | Partial | Drag/drop and per-row sprint selection assign tasks. New-task sprint selection, bulk assignment, subtask inheritance, and complete planned/active lifecycle enforcement remain incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; backlog browser assignment test |
+| FR-SPR-04 | Built | Partial | Story points can be set and validated on backlog tasks; sprint totals for tasks/done/points are not displayed or verified. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; backlog story-points browser test |
 | FR-SPR-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SPR-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SPR-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -192,14 +192,14 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-08 | Partial | Project status entities enforce categories and at least one open/done status; remaining BRD-wide status rules are not fully covered. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
 | BRL-09 | Partial | Project status and label entities plus typed project custom fields exist; broader BRD-wide entity rules and complete permission coverage remain incomplete. | `project status and label management enforce roles, reassignment, uniqueness, and event recording`; `custom fields validate task values, clean removed choices, and enforce workspace roles` |
 | BRL-10 | Done | Workspace-scoped task relations enforce valid endpoints, self-link rejection, duplicate protection, and blocking-cycle prevention at arbitrary chain lengths. | `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
-| BRL-11 | Missing | No sprint model. | No named rule-complete acceptance test |
+| BRL-11 | Partial | Planned sprints, assignments, and story points exist; one-active-sprint enforcement, planned/active-only assignment, completion destinations/snapshots, and completed-sprint immutability are incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles` |
 | BRL-12 | Partial | Project archive/restore and read-only writes are implemented; broader archived-entity behavior remains incomplete. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name` |
 | BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
 | BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. Relation deletion exists; file lifecycle and relation handling when a task is trashed remain unverified. | `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | BRL-15 | Missing | No attachment system. | No named rule-complete acceptance test |
 | BRL-16 | Done | Markdown is rendered without interpreting HTML; http/https/mailto links stay active and unsafe schemes render as text. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
 | BRL-17 | Partial | Cookie origin guard exists; bearer token authentication is not implemented. | No named rule-complete acceptance test |
-| BRL-18 | Partial | Implemented task, subtask, relation, comment, custom-field, field-view, project, status and label routes return workspace-scoped 404s; non-implemented resource families have no route-level tests yet. | `workspace B receives the same 404 for workspace A data across every implemented route`; `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle`; `custom fields validate task values, clean removed choices, and enforce workspace roles` |
+| BRL-18 | Partial | Implemented task, subtask, relation, comment, custom-field, field-view, sprint, project, status and label routes return workspace-scoped 404s; attachments, links and general saved views remain absent. | `workspace B receives the same 404 for workspace A data across every implemented route`; `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; `task comments and deletion enforce roles and workspace-scoped 404s`; relation/custom-field scope tests |
 | BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
 | BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
 | BRL-21 | Missing | No all-or-nothing bulk API. | No named rule-complete acceptance test |
@@ -213,12 +213,12 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | ID | ACTUAL status | Evidence and gap | Test evidence |
 |---|---|---|---|
-| NFR-PERF | Partial | A 20,000-task `/api/sync` benchmark now runs and measured 170.44 ms once; browser render time and the BRD usability target are unverified. | `scripts/benchmark-tasks.js`; one local run |
+| NFR-PERF | Partial | A 20,000-task `/api/sync` benchmark measured 170.44 ms once; the 10,000-task first-page browser render is under one second. Production-load p95 and full browser interaction performance remain unverified. | `scripts/benchmark-tasks.js`; `a 10,000-task tracker renders its first 100 rows in under one second` |
 | NFR-SCALE | Missing | No load test or shared distributed rate/session store. | No qualifying named acceptance test |
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on setup, sign-in, auth-error, list, task dialog, board, notifications, activity feed, custom fields and project screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (38 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog, My Tasks/Inbox, task dialog, activity feed, custom fields and project screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (58 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -240,7 +240,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | T-08 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-09 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-10 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
-| T-11 | Partial | 20,000-task sync benchmark is implemented and measured once; browser rendering/virtualization is not tested. | `scripts/benchmark-tasks.js` |
+| T-11 | Partial | A 20,000-task sync benchmark is measured once, and the 10,000-task list renders its first 100 rows in under one second; the board scroll/frame-stall criteria and broader browser performance are not measured. | `scripts/benchmark-tasks.js`; `a 10,000-task tracker renders its first 100 rows in under one second` |
 | T-12 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-13 | Partial | Workspace delete routes exist; scenario not tested. | No named end-to-end scenario |
 | T-14 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
@@ -254,13 +254,13 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | Status | Count |
 |---|---:|
-| Done | 18 |
-| Partial | 61 |
-| Missing | 149 |
+| Done | 26 |
+| Partial | 64 |
+| Missing | 138 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **13**. BRD statuses are retained per row but not treated as evidence.
+The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **26 of 228** overall, including **23 functional requirements**; BRD labels are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 

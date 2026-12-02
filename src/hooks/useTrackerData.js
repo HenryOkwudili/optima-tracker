@@ -137,6 +137,15 @@ export default function useTrackerData(workspaceId) {
     await refresh();
   }
 
+  async function moveTask(taskId, status, beforeTaskId = null) {
+    await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/position`, {
+      method: 'PUT',
+      body: { status, beforeTaskId },
+      workspaceId,
+    });
+    await refresh();
+  }
+
   async function deleteTask(id) {
     await collectionApi('tasks', workspaceId).remove(id);
     await refresh();
@@ -184,6 +193,7 @@ export default function useTrackerData(workspaceId) {
     labels,
     customFields,
     members,
+    moveTask,
     notice,
     optionsLoading,
     owners,

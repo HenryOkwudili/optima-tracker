@@ -22,13 +22,19 @@ const dropStyles = {
 };
 const priorityLabel = { urgent: 'Urgent', high: 'High', med: 'Medium', low: 'Low', none: 'None' };
 
-export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatus, onCreate }) {
+export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatus, onMove, onCreate }) {
   const [dragging, setDragging] = useState(null);
   const [target, setTarget] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
   return (
     <div className="flex gap-4 overflow-x-auto pb-3">
+      <p aria-live="polite" className="sr-only">{announcement}</p>
       {STATUSES.map(({ value, label }) => {
-        const cards = tasks.filter((task) => task.status === value);
+        const cards = tasks.filter((task) => task.status === value).sort((a, b) => {
+          const left = Number.isFinite(Number(a.boardOrder)) ? Number(a.boardOrder) : Number.MAX_SAFE_INTEGER;
+          const right = Number.isFinite(Number(b.boardOrder)) ? Number(b.boardOrder) : Number.MAX_SAFE_INTEGER;
+          return left - right || taskNumber(a).localeCompare(taskNumber(b), undefined, { numeric: true });
+        });
         return (
           <section
             aria-label={`${label} tasks`}
@@ -38,7 +44,7 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
             onDragLeave={() => setTarget(null)}
             onDrop={(event) => {
               event.preventDefault();
-              if (dragging) onStatus(dragging, value);
+              if (dragging) onMove(dragging, value, null);
               setDragging(null);
               setTarget(null);
             }}
@@ -54,12 +60,33 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
                 const doneChildren = children.filter((child) => child.done).length;
                 return (
                   <article
-                    className={`cursor-pointer rounded-lg border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 dark:border-[#2b313b] dark:bg-[#181c22] dark:hover:border-[#414957] ${dragging === task.id ? 'opacity-40' : ''}`}
+                    aria-label={`${taskNumber(task)} ${task.title}, ${label}`}
+                    className={`cursor-pointer rounded-lg border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#86bc25] dark:border-[#2b313b] dark:bg-[#181c22] dark:hover:border-[#414957] ${dragging === task.id ? 'opacity-40' : ''}`}
                     draggable={canWrite}
                     key={task.id}
                     onClick={() => onOpen(task)}
                     onDragEnd={() => { setDragging(null); setTarget(null); }}
                     onDragStart={(event) => { event.dataTransfer.setData('text/plain', task.id); setDragging(task.id); }}
+                    onDragOver={(event) => { if (canWrite) event.preventDefault(); }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (dragging && dragging !== task.id) onMove(dragging, value, task.id);
+                      setDragging(null);
+                      setTarget(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (!canWrite || !event.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                      const currentIndex = STATUSES.findIndex((status) => status.value === value);
+                      const nextIndex = currentIndex + (event.key === 'ArrowRight' ? 1 : -1);
+                      const nextStatus = STATUSES[nextIndex];
+                      if (!nextStatus) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onMove(task.id, nextStatus.value, null);
+                      setAnnouncement(`${taskNumber(task)} ${task.title} moved to ${nextStatus.label}.`);
+                    }}
+                    tabIndex={0}
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs text-slate-600 dark:text-slate-400">{taskNumber(task)}</span>

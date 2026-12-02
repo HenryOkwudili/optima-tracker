@@ -111,7 +111,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
-      task_relations,
+      task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
@@ -1790,4 +1790,217 @@ test('custom fields validate task values, clean removed choices, and enforce wor
     [fixture.workspaceId, fixture.project.id],
   );
   assert.ok(fieldEvents.rows[0].count >= 1);
+});
+
+test('board task positioning persists exact order and enforces writer permissions and workspace 404s', async () => {
+  const fixture = await createProjectFixture('Board ordering');
+  const first = await createProjectTask(fixture, fixture.project, 'First board task');
+  const second = await createProjectTask(fixture, fixture.project, 'Second board task');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+
+  const moved = await api('PUT', `/api/tasks/${second.id}/position`, {
+    body: { status: 'todo', beforeTaskId: first.id },
+    headers,
+  });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.json.boardOrder, 0);
+  assert.equal(moved.json.status, 'todo');
+  const ordered = await pool.query(
+    `SELECT id,data->>'boardOrder' AS board_order FROM docs
+     WHERE coll='tasks' AND id=ANY($1::text[]) AND workspace_id=$2
+     ORDER BY (data->>'boardOrder')::integer`,
+    [[first.id, second.id], fixture.workspaceId],
+  );
+  assert.deepEqual(ordered.rows.map((row) => [row.id, row.board_order]), [
+    [second.id, '0'],
+    [first.id, '1'],
+  ]);
+  const audit = await pool.query(
+    `SELECT 1 FROM audit_log
+     WHERE workspace_id=$1 AND action='move_task_on_board' AND target_id=$2`,
+    [fixture.workspaceId, second.id],
+  );
+  assert.equal(audit.rowCount, 1);
+  const event = await pool.query(
+    `SELECT 1 FROM domain_events
+     WHERE workspace_id=$1 AND event_type='task.board_position_changed' AND aggregate_id=$2`,
+    [fixture.workspaceId, second.id],
+  );
+  assert.equal(event.rowCount, 1);
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'board-position');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  const denied = await api('PUT', `/api/tasks/${second.id}/position`, {
+    body: { status: 'doing' },
+    headers: viewerHeaders,
+  });
+  assert.equal(denied.status, 403);
+
+  const other = await createProjectFixture('Foreign board ordering');
+  const foreignTask = await createProjectTask(other, other.project, 'Foreign board task');
+  const foreignOwner = await addWorkspaceRole(other.workspaceId, 'owner', 'board-position-foreign');
+  const foreignHeaders = { Cookie: foreignOwner.cookie, 'X-Workspace-Id': other.workspaceId };
+  const foreign = await api('PUT', `/api/tasks/${second.id}/position`, {
+    body: { status: 'todo' },
+    headers: foreignHeaders,
+  });
+  const unknown = await api('PUT', '/api/tasks/unknown-board-task/position', {
+    body: { status: 'todo' },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.json, unknown.json);
+  assert.notEqual(foreignTask.id, second.id);
+});
+
+test('project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles', async () => {
+  const fixture = await createProjectFixture('Backlog basics');
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Backlog item');
+  const root = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+
+  const invalidDate = await api('POST', `${root}/sprints`, {
+    body: { name: 'Invalid sprint', startDate: '2026-03-20', endDate: '2026-03-10' },
+    headers,
+  });
+  assert.equal(invalidDate.status, 400);
+  const invalidName = await api('POST', `${root}/sprints`, {
+    body: { name: '   ' },
+    headers,
+  });
+  assert.equal(invalidName.status, 400);
+
+  const created = await api('POST', `${root}/sprints`, {
+    body: { name: 'Sprint one', goal: 'Ship the backlog', startDate: '2026-03-10', endDate: '2026-03-20' },
+    headers,
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.sprint.state, 'planned');
+  const assignment = await api('PUT', `${root}/tasks/${taskRecord.id}/sprint`, {
+    body: { sprintId: created.json.sprint.id },
+    headers,
+  });
+  assert.equal(assignment.status, 200);
+  assert.equal(assignment.json.sprintId, created.json.sprint.id);
+
+  const points = await api('PATCH', `${root}/tasks/${taskRecord.id}/story-points`, {
+    body: { storyPoints: 3.5 },
+    headers,
+  });
+  assert.equal(points.status, 200);
+  assert.equal((await api('PATCH', `${root}/tasks/${taskRecord.id}/story-points`, {
+    body: { storyPoints: 1.23 },
+    headers,
+  })).status, 400);
+  const listed = await api('GET', `${root}/tasks`, { headers });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.json.tasks.find((item) => item.id === taskRecord.id).sprintId, created.json.sprint.id);
+  assert.equal(Number(listed.json.tasks.find((item) => item.id === taskRecord.id).storyPoints), 3.5);
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'backlog');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  const denied = await api('PUT', `${root}/tasks/${taskRecord.id}/sprint`, {
+    body: { sprintId: null },
+    headers: viewerHeaders,
+  });
+  assert.equal(denied.status, 403);
+
+  const other = await createProjectFixture('Foreign backlog');
+  const foreignOwner = await addWorkspaceRole(other.workspaceId, 'owner', 'backlog-foreign');
+  const foreignHeaders = { Cookie: foreignOwner.cookie, 'X-Workspace-Id': other.workspaceId };
+  const foreignProjectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/tasks/${taskRecord.id}/sprint`;
+  const unknownProjectPath = `/api/workspaces/${fixture.workspaceId}/projects/00000000-0000-4000-8000-000000000000/tasks/unknown-task/sprint`;
+  const foreign = await api('PUT', foreignProjectPath, {
+    body: { sprintId: created.json.sprint.id },
+    headers: foreignHeaders,
+  });
+  const unknown = await api('PUT', unknownProjectPath, {
+    body: { sprintId: created.json.sprint.id },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.json, unknown.json);
+});
+
+test('My Tasks and Inbox aggregate assigned work only across the caller membership scope', async () => {
+  assert.equal((await api('GET', '/api/me/tasks', { anonymous: true })).status, 401);
+  const fixture = await createProjectFixture('My work');
+  const secondProject = await createProjectInWorkspace(fixture, 'My work second project');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+  const localDate = (timeZone, date = new Date()) => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+    return `${values.year}-${values.month}-${values.day}`;
+  };
+  const today = localDate('Africa/Lagos');
+  const yesterday = new Date(`${today}T12:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const yesterdayText = yesterday.toISOString().slice(0, 10);
+  const tomorrow = new Date(`${today}T12:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const tomorrowText = tomorrow.toISOString().slice(0, 10);
+  async function createAssigned(project, title, assigneeId, changes = {}) {
+    const statusCategory = changes.status === 'doing' ? 'active' : changes.status;
+    const statusId = statusCategory
+      ? (await pool.query(
+        'SELECT id FROM project_statuses WHERE project_id=$1 AND category=$2 ORDER BY position LIMIT 1',
+        [project.id, statusCategory],
+      )).rows[0]?.id
+      : undefined;
+    const response = await api('POST', `/api/workspaces/${fixture.workspaceId}/projects/${project.id}/tasks`, {
+      body: { data: task({ title, owner: 'Owner', assigneeId, day: today, ...changes }), ...(statusId ? { statusId } : {}) },
+      headers,
+    });
+    assert.equal(response.status, 201);
+    return response.json.id;
+  }
+  const overdueTaskId = await createAssigned(fixture.project, 'Overdue assigned task', fixture.ownerId, { day: yesterdayText });
+  const todayTaskId = await createAssigned(fixture.project, 'Due today assigned task', fixture.ownerId);
+  const upcomingTaskId = await createAssigned(fixture.project, 'Upcoming assigned task', fixture.ownerId, { day: tomorrowText });
+  const noDateTaskId = await createAssigned(secondProject, 'Undated assigned task', fixture.ownerId, { day: '' });
+  const doneTaskId = await createAssigned(secondProject, 'Recently finished task', fixture.ownerId, { status: 'done', doneAt: Date.now() });
+
+  const assignedTasks = await api('GET', '/api/me/tasks', { headers });
+  assert.equal(assignedTasks.status, 200);
+  const groupedById = new Map(assignedTasks.json.tasks.map((item) => [item.id, item.group]));
+  assert.deepEqual([
+    groupedById.get(overdueTaskId),
+    groupedById.get(todayTaskId),
+    groupedById.get(upcomingTaskId),
+    groupedById.get(noDateTaskId),
+    groupedById.get(doneTaskId),
+  ], ['overdue', 'today', 'upcoming', 'no-date', 'done-this-week']);
+  const reminders = await api('GET', '/api/me/inbox', { headers });
+  assert.equal(reminders.status, 200);
+  assert.deepEqual(reminders.json.reminders.map((item) => item.id).sort(), [overdueTaskId, todayTaskId].sort());
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'my-work-viewer');
+  const addViewer = await api('PUT', `/api/tasks/${todayTaskId}/assignees`, {
+    body: { assigneeIds: [fixture.ownerId, viewer.id] },
+    headers,
+  });
+  assert.equal(addViewer.status, 200);
+  const viewerHeaders = { Cookie: viewer.cookie };
+  const viewerTasks = await api('GET', '/api/me/tasks', { headers: viewerHeaders });
+  assert.ok(viewerTasks.json.tasks.some((item) => item.id === todayTaskId && item.canWrite === false));
+  const viewerInbox = await api('GET', '/api/me/inbox', { headers: viewerHeaders });
+  assert.ok(viewerInbox.json.reminders.some((item) => item.id === todayTaskId));
+
+  const other = await createProjectFixture('Other workspace My Tasks');
+  const member = await addWorkspaceRole(other.workspaceId, 'member', 'my-work-other');
+  const foreignTask = await api('POST', `/api/workspaces/${other.workspaceId}/projects/${other.project.id}/tasks`, {
+    body: { data: task({ title: 'Only in another workspace', owner: 'Member', assigneeId: member.id, day: today }) },
+    headers: { Cookie: other.ownerCookie, 'X-Workspace-Id': other.workspaceId },
+  });
+  assert.equal(foreignTask.status, 201);
+  const memberTasks = await api('GET', '/api/me/tasks', { headers: { Cookie: member.cookie } });
+  assert.deepEqual(memberTasks.json.tasks.map((item) => item.id), [foreignTask.json.id]);
+  assert.ok(!memberTasks.json.tasks.some((item) => [
+    overdueTaskId, todayTaskId, upcomingTaskId, noDateTaskId, doneTaskId,
+  ].includes(item.id)));
 });

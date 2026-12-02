@@ -10,6 +10,8 @@ import ProjectWorkspace from './components/ProjectWorkspace.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
+import InboxPage from './components/InboxPage.jsx';
+import MyTasksPage from './components/MyTasksPage.jsx';
 import AuthGate from './components/AuthGate.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import useTrackerData from './hooks/useTrackerData.js';
@@ -75,6 +77,7 @@ export default function App() {
     deleteTask: removeTask,
     labels,
     members,
+    moveTask: moveTaskData,
     notice,
     optionsLoading,
     owners,
@@ -199,7 +202,23 @@ export default function App() {
   }
 
   async function changeStatus(task, status) {
+    if (view === 'board') {
+      try {
+        await moveTaskData(task.id, status);
+      } catch (error) {
+        setNotice(error.message);
+      }
+      return;
+    }
     await patchTask(task, { status });
+  }
+
+  async function moveBoardTask(taskId, status, beforeTaskId) {
+    try {
+      await moveTaskData(taskId, status, beforeTaskId);
+    } catch (error) {
+      setNotice(error.message);
+    }
   }
 
   async function patchTask(task, changes) {
@@ -405,7 +424,10 @@ export default function App() {
       <div className="hidden h-screen lg:sticky lg:top-0 lg:block">{renderSidebar(collapsed, () => setCollapsed((value) => !value))}</div>
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
-        {page === 'projects' ? <ProjectWorkspace workspace={authWorkspace} /> : <>
+        {page === 'projects' ? <ProjectWorkspace workspace={authWorkspace} />
+          : page === 'my-tasks' ? <MyTasksPage />
+            : page === 'inbox' ? <InboxPage />
+              : <>
         <DashboardHeader
           allDays={allDays}
           canWrite={canWrite}
@@ -448,8 +470,8 @@ export default function App() {
           )}
           <Overview tasks={visibleTasks} />
           {view === 'list'
-            ? <TaskTable canWrite={canWrite} customFields={customFields} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
-            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onOpen={openTask} onStatus={(taskOrId, status) => {
+            ? <TaskTable canWrite={canWrite} customFields={customFields} labels={labels} members={members} onAssignee={(task, member) => patchTask(task, { assigneeId: member?.id || null, owner: member?.displayName || '' })} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
+            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onMove={moveBoardTask} onOpen={openTask} onStatus={(taskOrId, status) => {
               const task = typeof taskOrId === 'string' ? tasks.find((item) => item.id === taskOrId) : taskOrId;
               if (task) changeStatus(task, status);
             }} subtasks={subtasks} tasks={visibleTasks} />}
@@ -459,7 +481,7 @@ export default function App() {
             <span>Shortcuts: <b className="text-slate-700 dark:text-slate-200">N</b> new task, <b className="text-slate-700 dark:text-slate-200">/</b> search, <b className="text-slate-700 dark:text-slate-200">[</b> sidebar</span>
           </footer>
         </div>
-        </>}
+              </>}
       </main>
       {page === 'tracker' && <>
       {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} labels={labels} members={members} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { openTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} workspaceId={authWorkspace.id} /></div>}

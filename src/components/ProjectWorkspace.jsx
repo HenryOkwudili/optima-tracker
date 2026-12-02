@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
 import { toDateInput } from '../utils.js';
+import ProjectBacklog from './ProjectBacklog.jsx';
 import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 import {
@@ -28,6 +29,7 @@ export default function ProjectWorkspace({ workspace }) {
   const [members, setMembers] = useState([]);
   const [projectId, setProjectId] = useState('');
   const [project, setProject] = useState(null);
+  const [projectView, setProjectView] = useState('tasks');
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
@@ -143,6 +145,7 @@ export default function ProjectWorkspace({ workspace }) {
     } catch (requestError) {
       setProject(null);
       setTasks([]);
+      setProjectView('tasks');
       showError(requestError);
     } finally {
       setDetailLoading(false);
@@ -389,33 +392,33 @@ export default function ProjectWorkspace({ workspace }) {
   }
 
   if (loading) {
-    return <main className="p-8 text-sm text-slate-600 dark:text-slate-300" role="status">Loading projects…</main>;
+    return <div className="p-8 text-sm text-slate-600 dark:text-slate-300" role="status">Loading projects…</div>;
   }
   if (listFailed && !denied) {
     return (
-      <main className="grid min-h-[50vh] place-items-center p-8">
+      <div className="grid min-h-[50vh] place-items-center p-8">
         <section aria-labelledby="projects-error-title" className={`${panel} max-w-lg text-center`}>
           <h1 className="text-xl font-semibold" id="projects-error-title">Projects could not be loaded</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400" role="alert">{error}</p>
           <button className={`${button} mt-4`} onClick={loadProjects} type="button">Try again</button>
         </section>
-      </main>
+      </div>
     );
   }
   if (!workspace || denied) {
     return (
-      <main className="grid min-h-[50vh] place-items-center p-8">
+      <div className="grid min-h-[50vh] place-items-center p-8">
         <section aria-labelledby="project-access-title" className={`${panel} max-w-lg text-center`}>
           <h1 className="text-xl font-semibold" id="project-access-title">Project access unavailable</h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400" role="alert">{error || 'You do not have permission to view these projects.'}</p>
           <button className={`${button} mt-4`} onClick={loadProjects} type="button">Try again</button>
         </section>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="grid gap-5 p-5 lg:p-8" data-testid="project-workspace">
+    <div className="grid gap-5 p-5 lg:p-8" data-testid="project-workspace">
       <header className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
           <p className="text-sm text-slate-600 dark:text-slate-400">{workspace.name}</p>
@@ -479,6 +482,24 @@ export default function ProjectWorkspace({ workspace }) {
               <h3 className="mr-auto text-lg font-semibold" id="project-tasks-title">Tasks</h3>
               <span className="text-sm text-slate-600 dark:text-slate-400">{tasks.length} total</span>
             </div>
+            <div aria-label="Project task views" className="flex gap-2 border-b border-slate-200 dark:border-[#343b47]" role="tablist">
+              {[
+                ['tasks', 'Tasks'],
+                ['backlog', 'Backlog'],
+              ].map(([value, label]) => (
+                <button
+                  aria-selected={projectView === value}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${projectView === value ? 'border-[#86bc25] text-slate-950 dark:text-white' : 'border-transparent text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'}`}
+                  key={value}
+                  onClick={() => setProjectView(value)}
+                  role="tab"
+                  type="button"
+                >{label}</button>
+              ))}
+            </div>
+            {projectView === 'backlog'
+              ? <ProjectBacklog canWrite={canCreate} onChanged={refreshProject} project={project} tasks={tasks} workspace={workspace} />
+              : <>
             {customFields.length > 0 && (
               <div aria-label="Custom field view controls" className="grid gap-3 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]">
                 <div className="flex flex-wrap gap-3">
@@ -602,6 +623,7 @@ export default function ProjectWorkspace({ workspace }) {
                 workspaceId={workspace.id}
               />
             )}
+              </>}
           </section>
 
           <ProjectCustomFieldsPanel
@@ -695,6 +717,6 @@ export default function ProjectWorkspace({ workspace }) {
           </form>
         </div>
       )}
-    </main>
+    </div>
   );
 }

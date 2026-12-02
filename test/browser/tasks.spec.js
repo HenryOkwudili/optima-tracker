@@ -32,13 +32,21 @@ async function mockTaskApi(page, {
   customFields = [],
   customFieldsErrorOnce = false,
   customFieldDelayMs = 0,
+  taskCount = 1,
 } = {}) {
   const task = structuredClone(taskFixture);
-  const tasks = [task];
+  const tasks = [
+    task,
+    ...Array.from({ length: taskCount - 1 }, (_, index) => ({
+      id: `task-${index + 2}`,
+      data: { ...structuredClone(taskFixture.data), title: `Review task fields ${index + 2}`, n: index + 2 },
+    })),
+  ];
   const taskCustomFields = structuredClone(customFields);
   const comments = [];
   const subtasks = [];
   const relations = [];
+  const positionRequests = [];
   const history = [{
     id: 'history-0',
     actor_name: 'Alex',
@@ -169,6 +177,17 @@ async function mockTaskApi(page, {
       watching = request.postDataJSON().watching;
       return send(200, { watching });
     }
+    if (/^\/api\/tasks\/[^/]+\/position$/.test(path) && method === 'PUT') {
+      const taskId = path.split('/').at(-2);
+      const movingTask = tasks.find((item) => item.id === taskId);
+      const input = request.postDataJSON();
+      positionRequests.push({ taskId, ...input });
+      if (movingTask) {
+        movingTask.data.status = input.status;
+        movingTask.data.boardOrder = input.beforeTaskId ? 0 : 1;
+      }
+      return send(200, { ok: true, status: input.status, boardOrder: movingTask?.data.boardOrder });
+    }
     if (/^\/api\/tasks\/[^/]+\/labels$/.test(path) && method === 'PUT') return send(200, { ok: true });
     if (path === '/api/tasks' && method === 'POST') {
       const created = { id: `task-${tasks.length + 1}`, data: request.postDataJSON().data };
@@ -176,11 +195,14 @@ async function mockTaskApi(page, {
       return send(201, { id: created.id });
     }
     if (/^\/api\/tasks\/[^/]+$/.test(path) && method === 'PATCH') {
-      Object.assign(task.data, request.postDataJSON().data);
+      const taskId = path.split('/').at(-1);
+      const updatedTask = tasks.find((item) => item.id === taskId);
+      if (updatedTask) Object.assign(updatedTask.data, request.postDataJSON().data);
       return send(200, { ok: true });
     }
     return send(404, { error: 'Not found.' });
   });
+  return { positionRequests, tasks };
 }
 
 async function axeCheck(page) {
@@ -402,5 +424,101 @@ test('list quick-add persists the current task date and N and board buttons sele
   dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Create task' })).toBeVisible();
   await expect(dialog.getByLabel('Status')).toHaveValue('todo');
+  await axeCheck(page);
+});
+
+test('list groups, selects, edits assignees, and renders tasks in 100-row windows', async ({ page }) => {
+  const { tasks } = await mockTaskApi(page, { taskCount: 101 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All days' }).click();
+
+  for (const [group, label] of [
+    ['assignee', 'Assignee: Alex (101)'],
+    ['priority', 'Priority: Urgent (101)'],
+    ['label', 'Label: Review (101)'],
+  ]) {
+    await page.getByLabel('Group tasks by').selectOption(group);
+    await expect(page.getByRole('button', { name: label })).toBeVisible();
+  }
+  await page.getByLabel('Group tasks by').selectOption('');
+  await page.getByLabel('Group tasks by').selectOption('status');
+  await expect(page.getByRole('button', { name: /Status:.*101/ })).toBeVisible();
+  await page.getByLabel('Select all visible tasks').check();
+  await expect(page.getByRole('status').filter({ hasText: '100 selected' })).toBeVisible();
+  await expect(page.locator('tbody tr').filter({ has: page.locator('input[type="checkbox"]') })).toHaveCount(100);
+
+  await page.getByLabel('Assignee for Review task fields', { exact: true }).selectOption('user-1');
+  await expect.poll(() => tasks[0].data.assigneeId).toBe('user-1');
+  await expect.poll(() => tasks[0].data.owner).toBe('Alex');
+
+  await page.getByRole('button', { name: 'Load 100 more tasks' }).click();
+  await expect(page.locator('tbody tr').filter({ has: page.locator('input[type="checkbox"]') })).toHaveCount(101);
+  await page.getByRole('button', { name: /Status:.*101/ }).click();
+  await expect(page.locator('tbody tr').filter({ has: page.locator('input[type="checkbox"]') })).toHaveCount(0);
+  await page.getByLabel('Group tasks by').selectOption('');
+  await page.getByLabel('Status for Review task fields', { exact: true }).selectOption('doing');
+  await expect.poll(() => tasks[0].data.status).toBe('doing');
+  await axeCheck(page);
+});
+
+test('a 10,000-task tracker renders its first 100 rows in under one second', async ({ page }) => {
+  await mockTaskApi(page, { taskCount: 10000 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /All workstreams 10000/ })).toBeVisible();
+  const started = await page.evaluate(() => performance.now());
+  await page.getByRole('button', { name: 'All days' }).click();
+  await expect(page.getByText('10000 of 10000 shown')).toBeVisible();
+  await expect(page.locator('tbody tr').filter({ has: page.locator('input[type="checkbox"]') })).toHaveCount(100);
+  const elapsed = await page.evaluate((start) => performance.now() - start, started);
+  expect(elapsed).toBeLessThan(1000);
+});
+
+test('board keyboard moves persist status and announce the change', async ({ page }) => {
+  const { positionRequests, tasks } = await mockTaskApi(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All days' }).click();
+  await page.getByRole('tab', { name: 'Board' }).click();
+  const card = page.locator('article').filter({ hasText: 'Review task fields' });
+  await card.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+
+  await expect(page.locator('[aria-live="polite"]')).toContainText('moved to In progress');
+  await expect.poll(() => tasks[0].data.status).toBe('doing');
+  expect(positionRequests).toEqual([{ taskId: 'task-1', status: 'doing', beforeTaskId: null }]);
+  await axeCheck(page);
+});
+
+test('board cards can be dragged to an exact position within their status column', async ({ page }) => {
+  const { positionRequests } = await mockTaskApi(page, { taskCount: 2 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All days' }).click();
+  await page.getByRole('tab', { name: 'Board' }).click();
+  const cards = page.locator('article');
+  await expect(cards).toHaveCount(2);
+  await cards.nth(1).dragTo(cards.nth(0));
+  await expect.poll(() => positionRequests.length).toBe(1);
+  expect(positionRequests[0]).toEqual({
+    taskId: 'task-2',
+    status: 'todo',
+    beforeTaskId: 'task-1',
+  });
+  await axeCheck(page);
+});
+
+test('board cards can be dragged between status columns', async ({ page }) => {
+  const { positionRequests, tasks } = await mockTaskApi(page, { taskCount: 2 });
+  tasks[1].data.status = 'doing';
+  await page.goto('/');
+  await page.getByRole('button', { name: 'All days' }).click();
+  await page.getByRole('tab', { name: 'Board' }).click();
+  const sourceCard = page.locator('article').filter({ hasText: 'Review task fields' }).first();
+  const destinationColumn = page.getByRole('region', { name: 'In progress tasks' });
+  await sourceCard.dragTo(destinationColumn);
+  await expect.poll(() => positionRequests.length).toBe(1);
+  expect(positionRequests[0]).toEqual({
+    taskId: 'task-1',
+    status: 'doing',
+    beforeTaskId: 'task-2',
+  });
   await axeCheck(page);
 });
