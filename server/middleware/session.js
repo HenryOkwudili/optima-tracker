@@ -13,13 +13,16 @@ function cookieWriteAllowed(req,res,next){
   if(req.authMethod==='token'||req.authMethod!=='cookie')return next();
   const origin=req.get('origin');
   if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'){
-    const attachmentUpload=req.method==='POST'&&/^\/api\/tasks\/[^/]+\/attachments$/.test(req.path);
+    const multipartUpload=req.method==='POST'&&(
+      /^\/api\/tasks\/[^/]+\/attachments$/.test(req.path)
+      || /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/imports(?:\/(?:preview|dry-run))?$/.test(req.path)
+    );
     const contentType=req.headers['content-type']||'';
-    const acceptedType=attachmentUpload
+    const acceptedType=multipartUpload
       ? /^multipart\/form-data;\s*boundary=/i.test(contentType)
       : /^application\/json(?:;|$)/i.test(contentType);
-    if(!acceptedType)return res.status(415).json({error:attachmentUpload?'Multipart form data required.':'JSON required.'});
-    if(attachmentUpload&&!origin)return res.status(403).json({error:'Request origin is not allowed.'});
+    if(!acceptedType)return res.status(415).json({error:multipartUpload?'Multipart form data required.':'JSON required.'});
+    if(multipartUpload&&!origin)return res.status(403).json({error:'Request origin is not allowed.'});
     if(origin){const host=req.get('host');let originHost='';try{originHost=new URL(origin).host;}catch(_){return res.status(403).json({error:'Request origin is not allowed.'});}if(originHost!==host)return res.status(403).json({error:'Request origin is not allowed.'});}
   }
   next();

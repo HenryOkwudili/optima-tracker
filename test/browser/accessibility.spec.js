@@ -188,6 +188,7 @@ async function mockProjectApi(page, {
   let projectTaskListRequests = 0;
   const customFields = project?.customFields || [];
   const fieldViews = [];
+  const imports = [];
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -237,6 +238,41 @@ async function mockProjectApi(page, {
 
     const projectRoot = '/api/workspaces/workspace-1/projects/project-1';
     if (requestPath === projectRoot && method === 'GET') return send(200, { project });
+    if (requestPath === `${projectRoot}/imports` && method === 'GET') return send(200, { imports });
+    if (requestPath === `${projectRoot}/imports/preview` && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to import CSV files.' });
+      return send(200, {
+        headers: ['Title', 'Status', 'Notes'],
+        rows: [{ Title: 'Imported task', Status: 'To do', Notes: 'Imported note' }],
+        values: { Title: ['Imported task'], Status: ['To do'], Notes: ['Imported note'] },
+        rowCount: 1,
+        mapping: { columns: { Title: 'title', Status: 'status', Notes: 'note' }, statusMap: {} },
+      });
+    }
+    if (requestPath === `${projectRoot}/imports/dry-run` && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to import CSV files.' });
+      return send(200, { created: 1, failed: 0, skipped: 0, errors: [] });
+    }
+    if (requestPath === `${projectRoot}/imports` && method === 'POST') {
+      const imported = {
+        id: 'import-1',
+        state: 'queued',
+        sourceName: 'tasks.csv',
+        totalRows: 1,
+        processedRows: 0,
+        progress: 0,
+        createdCount: 0,
+        failedCount: 0,
+        skippedCount: 0,
+        createdBy: 'user-1',
+      };
+      imports.unshift(imported);
+      return send(202, { import: imported });
+    }
+    if (requestPath === `${projectRoot}/imports/import-1` && method === 'GET') {
+      Object.assign(imports[0], { state: 'completed', progress: 100, processedRows: 1, createdCount: 1 });
+      return send(200, { import: imports[0] });
+    }
     if (requestPath === `${projectRoot}/field-views` && method === 'GET') return send(200, { views: fieldViews });
     if (requestPath === `${projectRoot}/field-views` && method === 'POST') {
       const input = route.request().postDataJSON();
@@ -1305,6 +1341,95 @@ test('project owners can create a project, manage statuses and labels, and add n
   await expectNoSeriousAxeViolations(page);
   await expectNoLegacyBranding(page);
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`project CSV import mapping and exports are accessible in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const exportProject = {
+      ...projectFixture(),
+      customFields: [{ id: 'field-1', name: 'Release stage', field_type: 'text' }],
+    };
+    await mockProjectApi(page, {
+      projects: [exportProject],
+      initialSprints: [{ id: 'sprint-1', name: 'Sprint One' }],
+      initialTasks: [{
+        id: 'task-1',
+        number: 'OPS-1',
+        externalKey: 'LEG-1',
+        title: 'Exported task',
+        statusName: 'Done',
+        statusCategory: 'done',
+        priority: 'high',
+        day: '2026-04-04',
+        due: '15:30',
+        note: 'Keep, quoted',
+        owner: 'Alex',
+        assigneeId: 'user-1',
+        labels: [{ name: 'Urgent' }],
+        sprintId: 'sprint-1',
+        storyPoints: 3,
+        repeatRule: 'weekly',
+        subtasks: [{ title: 'Verify release', status: 'done', done: true, owner: 'Alex' }],
+        customFieldValues: { 'field-1': 'Wave 1' },
+      }],
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Import and export' })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+
+    await page.getByLabel('CSV file (up to 20 MB and 50,000 rows)').setInputFiles({
+      name: 'tasks.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Title,Status,Notes\nImported task,To do,Imported note\n'),
+    });
+    await page.getByRole('button', { name: 'Preview CSV' }).click();
+    await expect(page.getByText('1 rows detected.')).toBeVisible();
+    await expect(page.getByLabel('Title maps to')).toHaveValue('title');
+    await page.getByLabel('Status maps to').selectOption('status');
+    await page.getByRole('group', { name: 'Map source statuses' }).getByRole('combobox').selectOption('status-todo');
+    await expectNoSeriousAxeViolations(page);
+
+    await page.getByRole('button', { name: 'Run dry run' }).click();
+    await expect(page.getByText('Dry run: 1 tasks will be created, 0 failed, 0 blank rows skipped.')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+    const importStatus = page.waitForResponse((response) => (
+      new URL(response.url()).pathname.endsWith('/imports/import-1')
+      && response.request().method() === 'GET'
+    ));
+    await page.getByRole('button', { name: 'Import 1 tasks' }).click();
+    expect((await importStatus).status()).toBe(200);
+    await expect(page.getByText('1 tasks imported.')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const csvDownload = await downloadPromise;
+    expect(csvDownload.suggestedFilename()).toBe('cortex-OPS-export.csv');
+    const csvContents = fs.readFileSync(await csvDownload.path(), 'utf8');
+    expect(csvContents).toContain('"Task Key","Title","Status","Priority","Date","Due","Notes","Owner","Assignee Email","Labels","Sprint","Story Points","Repeat Rule","Subtasks","Custom Fields"');
+    expect(csvContents).toContain('"LEG-1","Exported task","Done"');
+    expect(csvContents).toContain('"Sprint One","3","weekly"');
+    expect(csvContents).toContain('Verify release');
+    expect(csvContents).toContain('Wave 1');
+
+    const workbookPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export Excel' }).click();
+    expect((await workbookPromise).suggestedFilename()).toBe('cortex-OPS-export.xlsx');
+  });
+
+  test(`project viewers receive a visible import permission state in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { role: 'viewer', projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('heading', { name: 'Import and export' })).toBeVisible();
+    await expect(page.getByText('Importing CSV files is not permitted for your workspace role. Export remains available.')).toBeVisible();
+    await expect(page.getByLabel('CSV file (up to 20 MB and 50,000 rows)')).toHaveCount(0);
+    await expectNoSeriousAxeViolations(page);
+  });
+}
 
 test('project list displays loading and permission-denied states', async ({ page }) => {
   await mockProjectApi(page, { role: 'viewer', listDelay: 500, projectListStatus: 403 });

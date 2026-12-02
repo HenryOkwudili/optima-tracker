@@ -3,6 +3,7 @@ import { apiRequest } from '../api.js';
 import { isFinished, shiftDate, toDateInput } from '../utils.js';
 import ProjectBacklog from './ProjectBacklog.jsx';
 import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
+import ProjectImportExport from './ProjectImportExport.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 import {
   LabelRow,
@@ -404,6 +405,16 @@ export default function ProjectWorkspace({ workspace, userId }) {
     await loadProjects();
   }
 
+  async function refreshProjectTasks() {
+    try {
+      const result = await apiRequest(`${selectedProjectPath}/tasks`);
+      setTasks(result.tasks);
+      setTaskRefreshError('');
+    } catch (requestError) {
+      setTaskRefreshError(requestError.message || 'Project tasks could not be refreshed.');
+    }
+  }
+
   function updateTaskViewPreference(key, value) {
     setTaskViewPreferences((current) => ({ ...current, projectId, [key]: value }));
   }
@@ -729,6 +740,16 @@ export default function ProjectWorkspace({ workspace, userId }) {
               <h3 className="mr-auto text-lg font-semibold" id="project-tasks-title">Tasks</h3>
               <span className="text-sm text-slate-600 dark:text-slate-400">{tasks.length} total</span>
             </div>
+            <ProjectImportExport
+              canWrite={canCreate && !project.archivedAt}
+              members={members}
+              onImported={refreshProjectTasks}
+              project={project}
+              sprints={sprints}
+              tasks={tasks}
+              userId={userId}
+              workspace={workspace}
+            />
             <div aria-label="Project task views" className="flex gap-2 border-b border-slate-200 dark:border-[#343b47]" role="tablist">
               {[
                 ['tasks', 'Tasks'],

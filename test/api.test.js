@@ -57,6 +57,23 @@ async function uploadAttachment(path, file, { cookie, workspaceId }) {
   try { json = await response.json(); } catch { /* no JSON response */ }
   return { status: response.status, json };
 }
+async function uploadCsv(path, contents, { cookie, workspaceId, origin, mapping, filename = 'tasks.csv' }) {
+  const formData = new FormData();
+  formData.append('file', new Blob([contents], { type: 'text/csv' }), filename);
+  if (mapping) formData.append('mapping', JSON.stringify(mapping));
+  const response = await fetch(base + path, {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'X-Workspace-Id': workspaceId,
+      ...(origin ? { Origin: origin } : {}),
+    },
+    body: formData,
+  });
+  let json = null;
+  try { json = await response.json(); } catch { /* no JSON response */ }
+  return { status: response.status, json };
+}
 const task = (over = {}) => ({ title: 'T', ws: 'OPEX', owner: 'A', watcher: '', priority: 'med', status: 'todo', day: '2026-11-05', due: '', note: '', createdAt: 1, doneAt: null, ...over });
 
 async function createSessionCookie(userId) {
@@ -129,7 +146,7 @@ test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
   await pool.query(`
     DROP TABLE IF EXISTS
-      audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      project_import_runs, audit_log, jobs, domain_outbox, domain_events, notification_preferences,
       task_notifications, workspace_dashboards, task_attachments, task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
@@ -171,7 +188,10 @@ test.before(async () => {
     [legacyWorkspaceId],
   )).rows[0].id;
 });
-test.after(async () => { server.close(); await pool.end(); });
+test.after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (pool) await pool.end();
+});
 
 test('tracker data and writes require sign-in and a workspace', async () => {
   assert.equal((await api('GET', '/healthz')).status, 200);
@@ -938,6 +958,168 @@ test('project tasks receive unique sequential keys and reject legacy-route acces
   });
   assert.equal(next.status, 201);
   assert.equal(next.json.number, `${fixture.project.key}-21`);
+});
+
+test('CSV import previews, dry-runs, batches, and safely undoes project tasks', async () => {
+    const fixture = await createProjectFixture('CSV import');
+    const projectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+    const importPath = `${projectPath}/imports`;
+    const headers = {
+      Cookie: fixture.ownerCookie,
+      Origin: fixture.origin,
+      'X-Workspace-Id': fixture.workspaceId,
+    };
+    const field = await api('POST', `${projectPath}/custom-fields`, {
+      body: { name: 'Release stage', fieldType: 'text' },
+      headers,
+    });
+    assert.equal(field.status, 201);
+    const label = await api('POST', `${projectPath}/labels`, {
+      body: { name: 'Urgent', colour: '#FF0000' },
+      headers,
+    });
+    assert.equal(label.status, 201);
+    const sprint = await api('POST', `${projectPath}/sprints`, {
+      body: { name: 'Sprint One' },
+      headers,
+    });
+    assert.equal(sprint.status, 201);
+    const csvCell = (value) => `"${String(value).replaceAll('"', '""')}"`;
+    const csvHeaders = [
+      'Task Key', 'Title', 'Status', 'Priority', 'Date', 'Due', 'Notes', 'Owner',
+      'Assignee Email', 'Labels', 'Sprint', 'Story Points', 'Repeat Rule', 'Subtasks', 'Custom Fields',
+    ];
+    const rows = [csvHeaders.map(csvCell).join(',')];
+    for (let index = 0; index < 1000; index += 1) {
+      rows.push([
+        `OLD-${index + 1}`,
+        `Imported task ${index + 1}`,
+        'To do',
+        'high',
+        '2026-04-04',
+        '15:30',
+        'Keep, quoted',
+        'Taylor',
+        '',
+        JSON.stringify(['Urgent']),
+        'Sprint One',
+        '2',
+        'weekly',
+        JSON.stringify([{ title: `Imported child ${index + 1}`, done: false }]),
+        JSON.stringify({ [field.json.field.id]: 'Wave 1' }),
+      ].map(csvCell).join(','));
+    }
+    for (let index = 0; index < 20; index += 1) {
+      rows.push([
+        `OLD-BAD-${index + 1}`, '', 'To do', 'med', '', '', '', '', '', '', '', '', '', '', '',
+      ].map(csvCell).join(','));
+    }
+    const csv = `${rows.join('\r\n')}\r\n`;
+    const uploadOptions = {
+      cookie: fixture.ownerCookie,
+      workspaceId: fixture.workspaceId,
+      origin: fixture.origin,
+    };
+    const preview = await uploadCsv(`${importPath}/preview`, csv, uploadOptions);
+    assert.equal(preview.status, 200);
+    assert.equal(preview.json.rowCount, 1020);
+    assert.equal(preview.json.mapping.columns.Title, 'title');
+    const dryRun = await uploadCsv(`${importPath}/dry-run`, csv, {
+      ...uploadOptions,
+      mapping: preview.json.mapping,
+    });
+    assert.equal(dryRun.status, 200);
+    assert.equal(dryRun.json.created, 1000);
+    assert.equal(dryRun.json.failed, 20);
+    assert.equal(dryRun.json.errors.length, 20);
+
+    const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'csv-import');
+    const denied = await uploadCsv(`${importPath}/preview`, csv, {
+      cookie: viewer.cookie,
+      workspaceId: fixture.workspaceId,
+      origin: fixture.origin,
+    });
+    assert.equal(denied.status, 403);
+    const missingOrigin = await uploadCsv(`${importPath}/preview`, csv, {
+      cookie: fixture.ownerCookie,
+      workspaceId: fixture.workspaceId,
+    });
+    assert.equal(missingOrigin.status, 403);
+    const foreignOrigin = await uploadCsv(`${importPath}/preview`, csv, {
+      ...uploadOptions,
+      origin: 'https://attacker.example',
+    });
+    assert.equal(foreignOrigin.status, 403);
+
+    const other = await createProjectFixture('Other CSV import');
+    const foreignPath = `/api/workspaces/${other.workspaceId}/projects/${fixture.project.id}/imports/preview`;
+    const unknownPath = `/api/workspaces/${other.workspaceId}/projects/00000000-0000-4000-8000-000000000000/imports/preview`;
+    const foreign = await uploadCsv(foreignPath, csv, {
+      cookie: other.ownerCookie,
+      workspaceId: other.workspaceId,
+      origin: other.origin,
+    });
+    const unknown = await uploadCsv(unknownPath, csv, {
+      cookie: other.ownerCookie,
+      workspaceId: other.workspaceId,
+      origin: other.origin,
+    });
+    assert.equal(foreign.status, 404);
+    assert.equal(unknown.status, foreign.status);
+    assert.deepEqual(unknown.json, foreign.json);
+
+    const started = await uploadCsv(importPath, csv, {
+      ...uploadOptions,
+      mapping: preview.json.mapping,
+    });
+    assert.equal(started.status, 202);
+    const runPath = `${importPath}/${started.json.import.id}`;
+    let run;
+    for (let attempt = 0; attempt < 1200; attempt += 1) {
+      const response = await api('GET', runPath, {
+        headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+      });
+      assert.equal(response.status, 200);
+      run = response.json.import;
+      if (['completed', 'failed'].includes(run.state)) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(run.state, 'completed');
+    assert.equal(run.createdCount, 1000);
+    assert.equal(run.failedCount, 20);
+    const taskList = await api('GET', `${projectPath}/tasks`, { headers });
+    assert.equal(taskList.status, 200);
+    assert.equal(taskList.json.tasks.length, 1000);
+    assert.equal(taskList.json.tasks[0].note, 'Keep, quoted');
+    assert.equal(Number(taskList.json.tasks[0].storyPoints), 2);
+    assert.equal(taskList.json.tasks[0].subtasks[0].title, 'Imported child 1');
+    assert.equal(taskList.json.tasks[0].number, `${fixture.project.key}-1`);
+    assert.equal(taskList.json.tasks[0].externalKey, 'OLD-1');
+    assert.equal(taskList.json.tasks[0].repeatRule, 'weekly');
+    assert.equal(taskList.json.tasks[0].sprintId, sprint.json.sprint.id);
+    assert.deepEqual(taskList.json.tasks[0].labels.map((item) => item.name), ['Urgent']);
+    assert.equal(taskList.json.tasks[0].customFieldValues[field.json.field.id], 'Wave 1');
+
+    await pool.query(
+      "UPDATE docs SET updated_at=now()+interval '1 second' WHERE import_id=$1 AND coll='tasks' AND data->>'title'='Imported task 1'",
+      [started.json.import.id],
+    );
+    const undoWarning = await api('POST', `${runPath}/undo`, {
+      body: {},
+      headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+    });
+    assert.equal(undoWarning.status, 409);
+    assert.equal(undoWarning.json.editedTasks[0].title, 'Imported task 1');
+    const undone = await api('POST', `${runPath}/undo`, {
+      body: { confirmEdited: true },
+      headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+    });
+    assert.equal(undone.status, 200);
+    assert.equal(undone.json.deletedCount, 2000);
+    const afterUndo = await api('GET', `${projectPath}/tasks`, {
+      headers,
+    });
+    assert.deepEqual(afterUndo.json.tasks, []);
 });
 
 test('project task search matches titles and keys within the authorized project', async () => {

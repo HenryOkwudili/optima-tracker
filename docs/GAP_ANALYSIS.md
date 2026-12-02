@@ -1,7 +1,7 @@
 # Gap Analysis
 
-Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 45 Done, 58 Partial, 125 Missing, 0 Divergent.
+Recomputed after IMP Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
+Current ACTUAL totals across 228 requirement rows: 47 Done, 57 Partial, 124 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -134,9 +134,9 @@ Current ACTUAL totals across 228 requirement rows: 45 Done, 58 Partial, 125 Miss
 | FR-RPT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-RPT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-RPT-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-IMP-01 | Built | Partial | Browser XLSX export exists; workbook is close-out-specific and full BRD columns are incomplete. | App.jsx exportWorkbook; public/vendor/xlsx.full.min.js |
-| FR-IMP-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-IMP-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-01 | Built | Done | Project export provides Excel Tasks/Summary/Subtasks sheets and a CSV with task key, all required task fields, sprint, points, repeat rule, subtasks and custom-field values. | `CSV import previews, dry-runs, batches, and safely undoes project tasks`; `project CSV import mapping and exports are accessible` (light/dark) |
+| FR-IMP-02 | Built | Partial | Generic CSV import, history, progress and undo exist, but the original close-out source dataset is absent and imported people remain owner-name text rather than claimable placeholders. | `CSV import previews, dry-runs, batches, and safely undoes project tasks`; original source dataset/claimable-placeholder support unavailable |
+| FR-IMP-03 | Planned | Done | CSV export uses the same columns the importer reads; import covers task key, status, date, notes, owner, labels, sprint, points, repeat rule, subtasks and custom fields. | `CSV import previews, dry-runs, batches, and safely undoes project tasks`; `project CSV import mapping and exports are accessible` (light/dark) |
 | FR-IMP-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-IMP-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-IMP-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
