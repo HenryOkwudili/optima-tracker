@@ -11,7 +11,7 @@ export default function DashboardHeader({
   return (
     <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-[#f4f5f7]/95 px-5 py-4 backdrop-blur dark:border-[#242a33] dark:bg-[#0c0e11]/95 lg:px-8">
       <button aria-label="Open navigation" className="grid size-10 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-300 lg:hidden" onClick={onMenu} type="button"><Icon name="menu" /></button>
-      <nav aria-label="Breadcrumb" className="mr-auto flex min-w-0 items-center gap-2.5 text-base text-slate-500 dark:text-slate-400">
+      <nav aria-label="Breadcrumb" className="mr-auto flex min-w-0 items-center gap-2.5 text-base text-slate-600 dark:text-slate-400">
         <span className="hidden sm:inline">Zenith Optima</span><span className="hidden sm:inline text-slate-300 dark:text-slate-600">/</span>
         <span className="hidden sm:inline">Close-out</span><span className="hidden sm:inline text-slate-300 dark:text-slate-600">/</span>
         <span className="truncate font-semibold text-slate-900 dark:text-slate-100">Daily checklist</span>

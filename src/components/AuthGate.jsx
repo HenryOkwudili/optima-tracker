@@ -97,7 +97,14 @@ export default function AuthGate({ setupRequired, onAuthenticated }) {
           {setupRequired && (
             <div className="grid gap-2">
               <div className="flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded bg-slate-200 dark:bg-slate-700" aria-label={`Password strength: ${labels[strength]}`}>
+                <div
+                  aria-label={`Password strength: ${labels[strength]}`}
+                  aria-valuemax={5}
+                  aria-valuemin={0}
+                  aria-valuenow={strength}
+                  className="h-1.5 flex-1 overflow-hidden rounded bg-slate-200 dark:bg-slate-700"
+                  role="progressbar"
+                >
                   <div className="h-full bg-lime-600" style={{ width: `${Math.max(10, strength * 20)}%` }} />
                 </div>
                 <span className="text-xs text-slate-500">{labels[strength]}</span>

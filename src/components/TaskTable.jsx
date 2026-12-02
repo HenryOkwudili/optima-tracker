@@ -59,15 +59,15 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{taskNumber(task)}</td>
                   <td className="max-w-[360px] px-4 py-3">
                     <p className={`truncate text-sm font-medium text-slate-900 dark:text-slate-100 ${['done', 'merged', 'closed'].includes(task.status) ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}`}>{task.title}</p>
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
                       {task.note && <span className="max-w-56 truncate">{task.note}</span>}
                       {children.length > 0 && <span>{completed}/{children.length} subtasks</span>}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.ws || '—'}</td>
-                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.owner || <span className="text-slate-400">Unassigned</span>}</td>
-                  <td className={`whitespace-nowrap px-4 py-3 text-xs ${overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-slate-500 dark:text-slate-400'}`}>{task.due ? `${formatDate(task.day)} · ${task.due}` : formatDate(task.day)}</td>
-                  <td className="px-4 py-3"><span className={`text-xs font-medium ${task.priority === 'high' ? 'text-red-600 dark:text-red-400' : task.priority === 'med' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>{task.priority === 'med' ? 'Medium' : task.priority?.[0]?.toUpperCase() + task.priority?.slice(1)}</span></td>
+                  <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.owner || <span className="text-slate-600 dark:text-slate-400">Unassigned</span>}</td>
+                  <td className={`whitespace-nowrap px-4 py-3 text-xs ${overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.due ? `${formatDate(task.day)} · ${task.due}` : formatDate(task.day)}</td>
+                  <td className="px-4 py-3"><span className={`text-xs font-medium ${task.priority === 'high' ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.priority === 'med' ? 'Medium' : task.priority?.[0]?.toUpperCase() + task.priority?.slice(1)}</span></td>
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
                     {canWrite ? <select aria-label={`Status for ${task.title}`} className="max-w-32 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-[#343b47] dark:text-slate-200" onChange={(event) => onStatus(task, event.target.value)} value={task.status}>{STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select> : <StatusBadge status={task.status} />}
                   </td>

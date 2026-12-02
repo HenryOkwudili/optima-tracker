@@ -213,17 +213,17 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | ID | ACTUAL status | Evidence and gap | Test evidence |
 |---|---|---|---|
-| NFR-PERF | Partial | 100-task/300-subtask sync test only; no 10,000-task benchmark. | No qualifying named acceptance test |
+| NFR-PERF | Partial | A 20,000-task `/api/sync` benchmark now runs and measured 170.44 ms once; browser render time and the BRD usability target are unverified. | `scripts/benchmark-tasks.js`; one local run |
 | NFR-SCALE | Missing | No load test or shared distributed rate/session store. | No qualifying named acceptance test |
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Divergent | Security headers/password hashing exist, but app task API remains globally writable after auth; no ASVS review. | No qualifying named acceptance test |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Missing | No axe/Playwright tests or accessibility workflow. | No qualifying named acceptance test |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, list, task dialog, board, notifications, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` (14 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
 | NFR-OBS | Partial | Health endpoint and console logging only. | No qualifying named acceptance test |
-| NFR-MAINT | Partial | node:test and Vite build exist; no lint/type/CI workflow. | No qualifying named acceptance test |
+| NFR-MAINT | Partial | node:test, Vite build, and a GitHub Actions workflow exist; hosted workflow execution and lint/type checks remain unverified/unavailable. | `docs/QA_LOG.md`; hosted workflow has not run |
 | NFR-USAB | Missing | No pilot/user evidence. | No qualifying named acceptance test |
 
 ## Acceptance scenarios (T-01 to T-19)
@@ -240,7 +240,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | T-08 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-09 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-10 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
-| T-11 | Partial | Legacy test seeds 100 tasks, not 10,000 or browser rendering. | No named end-to-end scenario |
+| T-11 | Partial | 20,000-task sync benchmark is implemented and measured once; browser rendering/virtualization is not tested. | `scripts/benchmark-tasks.js` |
 | T-12 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-13 | Partial | Workspace delete routes exist; scenario not tested. | No named end-to-end scenario |
 | T-14 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |

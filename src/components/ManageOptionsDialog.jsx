@@ -87,7 +87,7 @@ function OptionList({ label, kind, options, onAdd, onRemove, initialAdding = fal
             <span className="min-w-0 flex-1 truncate text-sm text-slate-700 dark:text-slate-200">{option}</span>
             <button
               aria-label={`Remove ${option}`}
-              className="grid size-8 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-950/40"
+              className="grid size-8 shrink-0 place-items-center rounded-md text-slate-600 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-red-950/40"
               disabled={busy}
               onClick={() => remove(option)}
               type="button"
@@ -96,7 +96,7 @@ function OptionList({ label, kind, options, onAdd, onRemove, initialAdding = fal
             </button>
           </li>
         ))}
-        {!options.length && <li className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400 dark:border-[#343b47]">No {label.toLowerCase()} added yet.</li>}
+        {!options.length && <li className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-600 dark:border-[#343b47] dark:text-slate-400">No {label.toLowerCase()} added yet.</li>}
       </ul>
       {error && <p className="text-xs text-red-600 dark:text-red-400" role="alert">{error}</p>}
     </section>
@@ -117,10 +117,10 @@ export default function ManageOptionsDialog({ workstreams, owners, onAdd, onRemo
       >
         <header className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs text-slate-400">Optima Close-out / Settings</p>
+            <p className="text-xs text-slate-600 dark:text-slate-400">Optima Close-out / Settings</p>
             <h2 className="mt-1 text-lg font-semibold text-slate-900 dark:text-white" id="manage-options-title">Manage workstreams and team owners</h2>
           </div>
-          <button aria-label="Close settings" className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-[#242a33]" onClick={onClose} type="button">
+          <button aria-label="Close settings" className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#242a33]" onClick={onClose} type="button">
             <Icon name="close" />
           </button>
         </header>

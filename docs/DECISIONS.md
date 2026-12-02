@@ -28,13 +28,13 @@
 
 The BRD's “Built” labels are planning metadata, not evidence. Each requirement is being reclassified from repository code and named tests in `docs/GAP_ANALYSIS.md`.
 
-The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 10,000-task benchmark. These claims are **unverified and not present in this repository**:
+The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the smaller assets currently in this repository**:
 
-- API tests: the repository currently has 15 named `node:test` cases in `test/api.test.js` and `test/public-api.test.js` combined. The original baseline's 12 named tests are retained. The API tests require a local PostgreSQL test database.
-- Browser scenarios: no Playwright dependency, config, or browser tests exist.
-- Accessibility scans: no axe dependency or scan exists.
-- 10,000-task benchmark: no benchmark script or recorded run exists; the existing DB test exercises 100 tasks and 300 subtasks.
-- CI workflow: no `.github/workflows` files exist.
+- API tests: 17 named `node:test` cases exist (16 real-PostgreSQL integration cases and one mock API case); the original baseline's 12 named tests are retained.
+- Browser tests: six Playwright cases exist. They cover setup, sign-in, and tracker screens; they are not the BRD's 17 end-to-end scenarios and mock API responses.
+- Accessibility: axe-core runs 14 WCAG 2.1 A/AA scans across setup, sign-in, list, task dialog, board, overdue notifications, and options screens in light and dark themes. Serious/critical violations fail.
+- Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
+- CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
 The working product is still branded “Optima Close-out Tracker” in package metadata and UI text; the Cortex naming requirement is not met.
 

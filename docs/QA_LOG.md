@@ -13,8 +13,8 @@
 
 ## Truth audit 2 December 2026
 - Recomputed all 171 functional requirements, 26 business rules, 12 NFR rows and 19 acceptance scenarios from the current source.
-- Current totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent (228 rows total). The BRD claims 75 built; no requirement is counted Done without a full-criterion named test.
-- BRD quality claims (77 API tests, 17 browser scenarios, axe scans, 10,000-task benchmark) are unverified. There were 15 repository `node:test` cases at the truth audit; Playwright, axe, benchmark and CI workflow were absent.
+- Initial truth-audit totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent. After adding and testing the accessibility tooling, current totals are 0 Done, 56 Partial, 164 Missing, 8 Divergent (228 rows); no requirement is counted Done without its full criterion being covered by a named test.
+- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
 ## Phase 1
@@ -40,3 +40,12 @@
 - Added `expired task trash is purged and can no longer be restored`; purge runs at startup and hourly, and the test verifies the task and its subtask are physically removed after expiry.
 - Existing named tests cover validation failures, hierarchy self-parent/cycle/depth limits, and trash restore.
 - Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (those routes/permissions are not implemented); cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix test is explicitly limited to implemented workspace APIs and does not establish full BRL/FR conformance.
+
+## Quality tooling
+- Playwright: PASS, six Chromium UI cases.
+- axe: PASS, 14 WCAG 2.1 A/AA scans across setup, sign-in, tracker list, task dialog, board, overdue notifications, and options dialog in both themes; no serious or critical findings. Contrast and ARIA issues found during initial scans were corrected.
+- Production build: PASS after the accessibility fixes.
+- 20,000-task local sync benchmark: PASS; one run measured 170.44 ms and 4,606,759 response bytes. This measures `/api/sync`, not browser render time.
+- 10,000-task local sync benchmark: PASS; one run measured 107.78 ms and 2,286,759 response bytes.
+- GitHub Actions workflow added for PostgreSQL tests, build, Playwright/axe, and the 20,000-task benchmark; workflow execution on GitHub remains unverified.
+- `npm audit` reports 4 dependency vulnerabilities (1 moderate, 3 high) in the current dependency tree, including Express transitive dependencies; not remediated in this scoped tooling change.

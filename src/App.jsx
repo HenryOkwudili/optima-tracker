@@ -407,7 +407,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-slate-200 dark:border-[#242a33]">
             <div className="flex" role="tablist" aria-label="View">
               {[['list', 'List', 'list'], ['board', 'Board', 'board']].map(([key, label, icon]) => (
-                <button aria-selected={view === key} className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-medium ${view === key ? 'border-[#86bc25] text-slate-950 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`} key={key} onClick={() => setView(key)} role="tab" type="button"><Icon className="size-4" name={icon} />{label}</button>
+                <button aria-selected={view === key} className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-medium ${view === key ? 'border-[#86bc25] text-slate-950 dark:text-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`} key={key} onClick={() => setView(key)} role="tab" type="button"><Icon className="size-4" name={icon} />{label}</button>
               ))}
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-3 pb-2">
@@ -419,7 +419,7 @@ export default function App() {
               <select aria-label="Filter by status" className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-200" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
                 {STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              <span className="whitespace-nowrap text-sm text-slate-400">{visibleTasks.length} of {tasks.length} shown</span>
+              <span className="whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">{visibleTasks.length} of {tasks.length} shown</span>
             </div>
           </div>
           {(workstream !== 'all' || owner !== 'all') && (
@@ -435,7 +435,7 @@ export default function App() {
               const task = typeof taskOrId === 'string' ? tasks.find((item) => item.id === taskOrId) : taskOrId;
               if (task) changeStatus(task, status);
             }} subtasks={subtasks} tasks={visibleTasks} />}
-          <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500 dark:text-slate-400">
+          <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-2"><span className={`size-2 rounded-full ${syncStatus === 'Live' ? 'bg-[#86bc25]' : syncStatus === 'Disconnected' ? 'bg-red-500' : 'bg-amber-400'}`} />{syncStatus}</span>
             <span>Export covers all {tasks.length} tasks across {dayCount} {dayCount === 1 ? 'day' : 'days'}.</span>
             <span>Shortcuts: <b className="text-slate-700 dark:text-slate-200">N</b> new task, <b className="text-slate-700 dark:text-slate-200">/</b> search, <b className="text-slate-700 dark:text-slate-200">[</b> sidebar</span>

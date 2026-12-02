@@ -20,7 +20,7 @@ export default function Overview({ tasks }) {
       <div className="grid grid-cols-2 divide-x divide-slate-200 dark:divide-[#242a33] md:grid-cols-6">
         <div className="col-span-2 px-6 py-5 md:col-span-1">
           <div className="text-sm font-medium text-slate-500 dark:text-slate-400">Completed</div>
-          <div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">{finished} / {total}</span><span className="text-sm text-slate-400">{percent}%</span></div>
+          <div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tracking-tight text-slate-950 dark:text-white">{finished} / {total}</span><span className="text-sm text-slate-600 dark:text-slate-400">{percent}%</span></div>
         </div>
         {order.map((value) => {
           const status = STATUSES.find((item) => item.value === value);

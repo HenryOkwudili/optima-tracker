@@ -22,7 +22,7 @@ function FilterButton({ active, collapsed, count, label, onClick, color = 'bg-sl
       type="button"
     >
       <span className={`grid size-7 shrink-0 place-items-center text-[10px] font-semibold ${round ? 'rounded-full text-white' : 'rounded-md'} ${color}`}>{badge}</span>
-      {!collapsed && <><span className="min-w-0 flex-1 truncate">{label}</span><span className="font-mono text-xs text-slate-500">{count}</span></>}
+      {!collapsed && <><span className="min-w-0 flex-1 truncate">{label}</span><span className="font-mono text-xs text-slate-400">{count}</span></>}
     </button>
   );
 }
@@ -30,7 +30,7 @@ function FilterButton({ active, collapsed, count, label, onClick, color = 'bg-sl
 export default function Sidebar({ tasks, workstreams, owners, workstream, owner, onWorkstream, onOwner, onAddWorkstream, onAddOwner, onManageOptions, theme, onTheme, collapsed = false, onCollapse }) {
   const countsFor = (property, value) => tasks.filter((task) => property === 'all' || task[property] === value).length;
   const workstreamTasks = workstream === 'all' ? tasks : tasks.filter((task) => task.ws === workstream);
-  const heading = 'px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.16em] text-slate-500';
+  const heading = 'px-3 pb-2 text-[11px] font-semibold uppercase tracking-[.16em] text-slate-400';
   const addButton = 'grid size-7 shrink-0 place-items-center rounded-md bg-[#86bc25] text-slate-950 transition-colors hover:bg-[#97cf2e]';
 
   return (
@@ -87,7 +87,7 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
       </div>
       <div className="border-t border-[#1b2027] p-3">
         <button
-          aria-label="Manage workstreams and team owners"
+          aria-label={collapsed ? 'Manage workstreams and team owners' : undefined}
           className={`mb-2 flex h-10 w-full items-center gap-3 rounded-lg px-3 text-[15px] text-slate-300 hover:bg-[#161a20] ${collapsed ? 'justify-center px-0' : ''}`}
           onClick={onManageOptions}
           title={collapsed ? 'Manage lists' : undefined}

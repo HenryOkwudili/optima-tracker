@@ -45,7 +45,7 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
           >
             <div className="flex items-center gap-3">
               <span className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wide ${pillStyles[value]}`}><span className={`size-2 rounded-full ${dotStyles[value]}`} />{label}</span>
-              <span className="font-mono text-sm text-slate-400">{cards.length}</span>
+              <span className="font-mono text-sm text-slate-600 dark:text-slate-400">{cards.length}</span>
             </div>
             {canWrite && <button className="mt-4 w-fit text-sm font-medium text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white" onClick={() => onCreate(value)} type="button">+ Add Task</button>}
             <div className="mt-4 grid flex-1 content-start gap-3">
@@ -62,13 +62,13 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
                     onDragStart={(event) => { event.dataTransfer.setData('text/plain', task.id); setDragging(task.id); }}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-slate-400">{taskNumber(task)}</span>
-                      <span className={`ml-auto text-xs font-medium ${task.priority === 'high' ? 'text-red-500' : task.priority === 'med' ? 'text-amber-600' : 'text-slate-400'}`}>{priorityLabel[task.priority] || task.priority}</span>
+                      <span className="font-mono text-xs text-slate-600 dark:text-slate-400">{taskNumber(task)}</span>
+                      <span className={`ml-auto text-xs font-medium ${task.priority === 'high' ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{priorityLabel[task.priority] || task.priority}</span>
                     </div>
                     <p className="mt-2 text-[17px] font-medium leading-snug text-slate-900 dark:text-slate-100">{task.title}</p>
                     {task.note && <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{task.note}</p>}
                     {task.ws && <span className="mt-3 inline-block rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 dark:border-[#343b47] dark:text-slate-300">{task.ws}</span>}
-                    {children.length > 0 && <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-400"><span className="h-1 flex-1 overflow-hidden rounded bg-slate-100 dark:bg-[#2b313b]"><span className="block h-full rounded bg-[#86bc25]" style={{ width: `${doneChildren / children.length * 100}%` }} /></span>{doneChildren}/{children.length}</div>}
+                    {children.length > 0 && <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400"><span className="h-1 flex-1 overflow-hidden rounded bg-slate-100 dark:bg-[#2b313b]"><span className="block h-full rounded bg-[#86bc25]" style={{ width: `${doneChildren / children.length * 100}%` }} /></span>{doneChildren}/{children.length}</div>}
                     <div className="mt-3 flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
                       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-lime-700 text-[10px] font-semibold text-white">{task.owner ? initials(task.owner) : '?'}</span>
                       <span className="min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400">{task.owner || 'Unassigned'}</span>
@@ -77,7 +77,7 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
                   </article>
                 );
               })}
-              {!cards.length && <div className={`grid h-20 place-items-center rounded-lg border border-dashed text-sm text-slate-400 ${dropStyles[value]}`}>Drop a task here</div>}
+              {!cards.length && <div className={`grid h-20 place-items-center rounded-lg border border-dashed text-sm text-slate-600 dark:text-slate-400 ${dropStyles[value]}`}>Drop a task here</div>}
             </div>
           </section>
         );

@@ -83,6 +83,23 @@ Tests (needs a throwaway database; it recreates the tables):
 TEST_DATABASE_URL=postgres://localhost/optima_test npm test
 ```
 
+Browser and accessibility checks use Playwright with mocked API responses:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite scans setup, sign-in, list, board, and list-management screens in light and dark themes. It fails on serious or critical axe WCAG 2.1 A/AA findings. GitHub Actions runs the PostgreSQL tests, production build, browser suite, and benchmark.
+
+Run the sync benchmark only against a fresh, disposable PostgreSQL database with no users or tasks:
+
+```bash
+BENCHMARK_DATABASE_URL=postgres://localhost/optima_benchmark npm run benchmark
+```
+
+The benchmark defaults to 20,000 tasks as specified in BRD section 11. Set `BENCHMARK_TASKS=10000` to measure 10,000 instead. It reports sync latency and response payload size, then removes only its uniquely prefixed fixture tasks.
+
 ## 9. Limits and access
 
 - Anyone who can reach the deployment can view, change, and delete all tracker data. Use only in a trusted network, or add authentication and access controls before using sensitive data.
