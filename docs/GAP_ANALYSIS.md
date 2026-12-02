@@ -1,7 +1,7 @@
 # Gap Analysis
 
 Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 43 Done, 59 Partial, 126 Missing, 0 Divergent.
+Current ACTUAL totals across 228 requirement rows: 45 Done, 58 Partial, 125 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -128,9 +128,9 @@ Current ACTUAL totals across 228 requirement rows: 43 Done, 59 Partial, 126 Miss
 | FR-FIL-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-FIL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-FIL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-RPT-01 | Built | Partial | Daily close-out overview exists; required my-work, workload and activity metrics are absent. | Overview.jsx |
+| FR-RPT-01 | Built | Done | The original tracker had a task-completion/status summary only. The new workspace dashboard provides assigned open/due/overdue/done-this-week counts, project progress, member workload, unassigned work and recent task activity; aggregates match My Tasks. | `workspace reports reconcile task data and shared dashboards stay read-only and scoped`; `home reports and shared custom dashboards work` (light/dark) |
 | FR-RPT-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-RPT-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-03 | Planned | Done | No custom dashboard model or UI existed in the original code. Members can create and edit dashboards with count/status/assignee/priority/time widgets and status/priority/assignee/date filters; sharing makes the saved dashboard visible read-only to workspace members. | `workspace reports reconcile task data and shared dashboards stay read-only and scoped`; `home reports and shared custom dashboards work`; reports axe scans (light/dark) |
 | FR-RPT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-RPT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-RPT-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |

@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
 const { createEmailService } = require('../server/services/email');
+const { localDate } = require('../server/domain/dates');
 const {
   createApp,
   migrate,
@@ -102,9 +103,9 @@ async function createProjectInWorkspace(fixture, name) {
   return response.json.project;
 }
 
-async function createProjectTask(fixture, project, title) {
+async function createProjectTask(fixture, project, title, data = task({ title })) {
   const response = await api('POST', `/api/workspaces/${fixture.workspaceId}/projects/${project.id}/tasks`, {
-    body: { data: task({ title }) },
+    body: { data: { ...data, title } },
     headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
   });
   assert.equal(response.status, 201);
@@ -129,7 +130,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
-      task_notifications, task_attachments, task_relations, sprint_task_assignments, project_sprints,
+      task_notifications, workspace_dashboards, task_attachments, task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
@@ -1870,6 +1871,227 @@ test('task attachments enforce upload limits, safe download headers, and workspa
   );
   assert.equal(foreignUpload.status, 404);
   assert.deepEqual(foreignUpload.json, unknownUpload.json);
+});
+
+test('workspace reports reconcile task data and shared dashboards stay read-only and scoped', async () => {
+  const fixture = await createProjectFixture('Reports module');
+  const reportUser = await addWorkspaceRole(fixture.workspaceId, 'member', 'reports-assignee');
+  const today = localDate('Africa/Lagos');
+  const offsetDay = (offset) => {
+    const date = new Date(`${today}T12:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  };
+  const openTask = await createProjectTask(fixture, fixture.project, 'Assigned open', task({
+    day: offsetDay(3), assigneeId: reportUser.id, priority: 'high',
+  }));
+  const dueTask = await createProjectTask(fixture, fixture.project, 'Assigned today', task({
+    day: today, assigneeId: reportUser.id, priority: 'urgent',
+  }));
+  const overdueTask = await createProjectTask(fixture, fixture.project, 'Assigned overdue', task({
+    day: offsetDay(-2), assigneeId: reportUser.id,
+  }));
+  const doneTask = await createProjectTask(fixture, fixture.project, 'Done this week', task({
+    assigneeId: reportUser.id,
+  }));
+  const unassignedTask = await createProjectTask(fixture, fixture.project, 'Unassigned open', task({ day: offsetDay(5) }));
+  await pool.query(
+    `UPDATE docs
+     SET data=data || jsonb_build_object('status','done','doneAt',$1::bigint),
+         project_status_id=(SELECT id FROM project_statuses WHERE project_id=$2 AND category='done' LIMIT 1)
+     WHERE coll='tasks' AND id=$3 AND workspace_id=$4`,
+    [Date.now(), fixture.project.id, doneTask.id, fixture.workspaceId],
+  );
+  const reportResponse = await api('GET', `/api/workspaces/${fixture.workspaceId}/reports`, {
+    headers: { Cookie: reportUser.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(reportResponse.status, 200);
+  assert.deepEqual(reportResponse.json.summary, {
+    myOpen: 3,
+    dueToday: 1,
+    overdue: 1,
+    doneThisWeek: 1,
+    unassignedOpen: 1,
+  });
+  assert.equal(reportResponse.json.today, today);
+  assert.deepEqual(reportResponse.json.projects.map(({ total, completed, percent }) => ({ total, completed, percent })), [
+    { total: 5, completed: 1, percent: 20 },
+  ]);
+  assert.equal(reportResponse.json.workload.find((member) => member.userId === reportUser.id).openTasks, 3);
+  assert.ok(reportResponse.json.activity.some((entry) => entry.task_id === unassignedTask.id));
+  assert.equal(reportResponse.json.activity.length, 5);
+  assert.ok(reportResponse.json.taskMetrics.some((entry) => entry.id === openTask.id));
+  assert.ok(reportResponse.json.taskMetrics.some((entry) => entry.id === overdueTask.id));
+  const myTasks = await api('GET', '/api/me/tasks', {
+    headers: { Cookie: reportUser.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(myTasks.status, 200);
+  assert.equal(myTasks.json.tasks.filter((item) => item.group === 'today' && !['done', 'merged', 'closed'].includes(item.status)).length, reportResponse.json.summary.dueToday);
+  assert.equal(myTasks.json.tasks.filter((item) => item.group === 'overdue').length, reportResponse.json.summary.overdue);
+  assert.equal(myTasks.json.tasks.filter((item) => item.group === 'done-this-week').length, reportResponse.json.summary.doneThisWeek);
+
+  const configuration = {
+    widgets: ['summary', 'status', 'assignee', 'priority', 'time'],
+    filters: { status: 'all', priority: 'all', assigneeId: 'all', dueFrom: '', dueTo: '' },
+  };
+  const privateDashboard = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Private review', isShared: false, configuration },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(privateDashboard.status, 201);
+  const sharedDashboard = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Team overview', isShared: true, configuration },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(sharedDashboard.status, 201);
+  const createAudit = await pool.query(
+    "SELECT 1 FROM audit_log WHERE workspace_id=$1 AND target_id=$2 AND action='create_workspace_dashboard'",
+    [fixture.workspaceId, sharedDashboard.json.dashboard.id],
+  );
+  assert.equal(createAudit.rowCount, 1);
+  const createEvent = await pool.query(
+    "SELECT 1 FROM domain_events WHERE workspace_id=$1 AND aggregate_id=$2 AND event_type='dashboard.created'",
+    [fixture.workspaceId, sharedDashboard.json.dashboard.id],
+  );
+  assert.equal(createEvent.rowCount, 1);
+  const duplicateDashboard = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'team OVERVIEW', isShared: true, configuration },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(duplicateDashboard.status, 409);
+
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'reports-member');
+  const memberHeaders = { Cookie: member.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  const memberDashboard = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Member private', isShared: false, configuration },
+    headers: memberHeaders,
+  });
+  assert.equal(memberDashboard.status, 201);
+  const hiddenPrivate = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${privateDashboard.json.dashboard.id}`, { headers: memberHeaders });
+  const unknownForMember = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${crypto.randomUUID()}`, { headers: memberHeaders });
+  assert.equal(hiddenPrivate.status, 404);
+  assert.deepEqual(hiddenPrivate.json, unknownForMember.json);
+  const memberShared = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`, { headers: memberHeaders });
+  assert.equal(memberShared.status, 200);
+  assert.equal(memberShared.json.dashboard.canEdit, false);
+  const memberSharedEdit = await api('PATCH', `/api/workspaces/${fixture.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`, {
+    body: { name: 'Shared edit attempt', isShared: false, configuration },
+    headers: memberHeaders,
+  });
+  assert.equal(memberSharedEdit.status, 403);
+  const memberSharedDelete = await api('DELETE', `/api/workspaces/${fixture.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`, {
+    headers: memberHeaders,
+  });
+  assert.equal(memberSharedDelete.status, 403);
+  for (const method of ['PATCH', 'DELETE']) {
+    const hiddenResponse = await api(method, `/api/workspaces/${fixture.workspaceId}/dashboards/${privateDashboard.json.dashboard.id}`, {
+      headers: memberHeaders,
+      ...(method === 'PATCH' ? { body: { name: 'Hidden edit', isShared: false, configuration } } : {}),
+    });
+    const unknownResponse = await api(method, `/api/workspaces/${fixture.workspaceId}/dashboards/${crypto.randomUUID()}`, {
+      headers: memberHeaders,
+      ...(method === 'PATCH' ? { body: { name: 'Unknown edit', isShared: false, configuration } } : {}),
+    });
+    assert.equal(hiddenResponse.status, 404);
+    assert.deepEqual(hiddenResponse.json, unknownResponse.json);
+  }
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'reports-viewer');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  const viewerDashboards = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards`, { headers: viewerHeaders });
+  assert.equal(viewerDashboards.status, 200);
+  assert.deepEqual(viewerDashboards.json.dashboards.map((item) => item.id), [sharedDashboard.json.dashboard.id]);
+  assert.equal(viewerDashboards.json.dashboards[0].canEdit, false);
+  const viewerShared = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`, { headers: viewerHeaders });
+  assert.equal(viewerShared.status, 200);
+  const viewerPrivate = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${privateDashboard.json.dashboard.id}`, { headers: viewerHeaders });
+  const unknownPrivate = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards/${crypto.randomUUID()}`, { headers: viewerHeaders });
+  assert.equal(viewerPrivate.status, 404);
+  assert.deepEqual(viewerPrivate.json, unknownPrivate.json);
+  const viewerCreate = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Denied', isShared: false, configuration },
+    headers: viewerHeaders,
+  });
+  assert.equal(viewerCreate.status, 403);
+  const viewerEdit = await api('PATCH', `/api/workspaces/${fixture.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`, {
+    body: { name: 'Not allowed', isShared: true, configuration },
+    headers: viewerHeaders,
+  });
+  assert.equal(viewerEdit.status, 403);
+
+  const editedDashboard = await api('PATCH', `/api/workspaces/${fixture.workspaceId}/dashboards/${privateDashboard.json.dashboard.id}`, {
+    body: {
+      name: 'Private review updated',
+      isShared: true,
+      configuration: { widgets: ['status'], filters: { status: 'todo', priority: 'high', assigneeId: reportUser.id, dueFrom: today, dueTo: offsetDay(4) } },
+    },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(editedDashboard.status, 200);
+  const updateEvent = await pool.query(
+    "SELECT 1 FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id WHERE e.workspace_id=$1 AND e.aggregate_id=$2 AND e.event_type='dashboard.updated'",
+    [fixture.workspaceId, privateDashboard.json.dashboard.id],
+  );
+  assert.equal(updateEvent.rowCount, 1);
+  assert.deepEqual(editedDashboard.json.dashboard.configuration.filters, {
+    status: 'todo',
+    priority: 'high',
+    assigneeId: reportUser.id,
+    dueFrom: today,
+    dueTo: offsetDay(4),
+  });
+  const invalidConfiguration = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Invalid', isShared: false, configuration: { widgets: ['script'], filters: {} } },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(invalidConfiguration.status, 400);
+  assert.equal((await api('DELETE', `/api/workspaces/${fixture.workspaceId}/dashboards/${privateDashboard.json.dashboard.id}`, {
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin, 'X-Workspace-Id': fixture.workspaceId },
+  })).status, 200);
+  assert.equal((await pool.query(
+    "SELECT 1 FROM audit_log WHERE workspace_id=$1 AND target_id=$2 AND action='delete_workspace_dashboard'",
+    [fixture.workspaceId, privateDashboard.json.dashboard.id],
+  )).rowCount, 1);
+
+  const foreign = await createProjectFixture('Reports foreign');
+  const foreignMember = await addWorkspaceRole(foreign.workspaceId, 'member', 'reports-foreign');
+  const foreignHeaders = { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreign.workspaceId };
+  const foreignReports = await api('GET', `/api/workspaces/${fixture.workspaceId}/reports`, { headers: foreignHeaders });
+  const unknownReports = await api('GET', `/api/workspaces/${crypto.randomUUID()}/reports`, { headers: foreignHeaders });
+  assert.equal(foreignReports.status, 404);
+  assert.deepEqual(foreignReports.json, unknownReports.json);
+  const foreignDashboardList = await api('GET', `/api/workspaces/${fixture.workspaceId}/dashboards`, { headers: foreignHeaders });
+  const unknownDashboardList = await api('GET', `/api/workspaces/${crypto.randomUUID()}/dashboards`, { headers: foreignHeaders });
+  assert.equal(foreignDashboardList.status, 404);
+  assert.deepEqual(foreignDashboardList.json, unknownDashboardList.json);
+  const foreignDashboardCreate = await api('POST', `/api/workspaces/${fixture.workspaceId}/dashboards`, {
+    body: { name: 'Foreign', isShared: false, configuration },
+    headers: foreignHeaders,
+  });
+  const unknownDashboardCreate = await api('POST', `/api/workspaces/${crypto.randomUUID()}/dashboards`, {
+    body: { name: 'Unknown', isShared: false, configuration },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreignDashboardCreate.status, 404);
+  assert.deepEqual(foreignDashboardCreate.json, unknownDashboardCreate.json);
+  const foreignDashboardPaths = [
+    ['GET', `/api/workspaces/${foreign.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`],
+    ['PATCH', `/api/workspaces/${foreign.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`],
+    ['DELETE', `/api/workspaces/${foreign.workspaceId}/dashboards/${sharedDashboard.json.dashboard.id}`],
+  ];
+  for (const [method, path] of foreignDashboardPaths) {
+    const unknownId = crypto.randomUUID();
+    const foreignResponse = await api(method, path, {
+      headers: foreignHeaders,
+      ...(method === 'PATCH' ? { body: { name: 'Foreign edit', isShared: false, configuration } } : {}),
+    });
+    const unknownResponse = await api(method, `/api/workspaces/${foreign.workspaceId}/dashboards/${unknownId}`, {
+      headers: foreignHeaders,
+      ...(method === 'PATCH' ? { body: { name: 'Unknown edit', isShared: false, configuration } } : {}),
+    });
+    assert.equal(foreignResponse.status, 404);
+    assert.deepEqual(foreignResponse.json, unknownResponse.json);
+  }
 });
 
 test('subtasks support status, workspace-member assignees, progress rollup, and scoped access', async () => {

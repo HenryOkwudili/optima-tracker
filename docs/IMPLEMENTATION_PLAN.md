@@ -51,7 +51,7 @@ Exit gate: keyboard routes, pagination, comments/presence fallback and file sand
 
 ## Phase 4 — Import/export, reporting and time
 
-Build IMP-03..06, RPT-03..06 and TIM-01..04.
+RPT Must FR-RPT-01/03 are implemented. After the global Must sequence, complete RPT Should/Could FR-RPT-02/04..06 alongside IMP-03..06 and TIM-01..04.
 Import must have field mapping, dry run and undo. Reporting must have exports and scheduled delivery.
 
 Exit gate: 1,000-row import test and reporting/time entry tests pass.

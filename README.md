@@ -50,6 +50,7 @@ The first account is created through the setup screen. Subsequent access require
 - **Configurable lists:** manage workstreams and task owners from the sidebar. Lists are shared and saved in PostgreSQL; an option cannot be removed while a task uses it.
 - **Deleting a task** also deletes its subtasks.
 - **Live updates:** the page checks for changes every 4 seconds while the tab is visible. The footer shows Live, Reconnecting or Disconnected.
+- **Dashboards:** the workspace dashboard summarizes assigned work, project progress, team workload and recent activity. Members can create filtered custom dashboards and share them read-only with the workspace.
 - **Capacity:** tested with 100 tasks and 300 subtasks loading in a single request. The practical ceiling is far higher.
 - **Excel export:** built in the browser and downloaded directly. Sheets: Tasks, Summary, Subtasks.
 - **Fonts and spreadsheet library** are served from this app, so nothing depends on a public CDN or Google Fonts (useful on locked-down networks).

@@ -13,6 +13,7 @@ import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
 import InboxPage from './components/InboxPage.jsx';
 import MyTasksPage from './components/MyTasksPage.jsx';
+import ReportsDashboard from './components/ReportsDashboard.jsx';
 import AuthGate from './components/AuthGate.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import useTrackerData from './hooks/useTrackerData.js';
@@ -431,6 +432,7 @@ export default function App() {
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
         {page === 'projects' ? <ProjectWorkspace userId={authUser.id} workspace={authWorkspace} />
+          : page === 'reports' ? <ReportsDashboard workspace={authWorkspace} workspaceRole={authWorkspace?.role} />
           : page === 'activity' ? <ActivityPage workspace={authWorkspace} />
           : page === 'my-tasks' ? <MyTasksPage />
             : page === 'inbox' ? <InboxPage
