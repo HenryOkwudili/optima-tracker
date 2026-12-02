@@ -4,7 +4,7 @@ const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
 const DEFAULT_STATUSES = [
   { name: 'To do', category: 'todo', colour: '#64748B', position: 0 },
-  { name: 'In progress', category: 'in_progress', colour: '#3B82F6', position: 1 },
+  { name: 'In progress', category: 'active', colour: '#3B82F6', position: 1 },
   { name: 'Done', category: 'done', colour: '#22C55E', position: 2 },
 ];
 
@@ -77,8 +77,8 @@ module.exports = function registerProjectRoutes(app, { pool, requireUser, requir
       if (!name || name.length > 80) {
         return res.status(400).json({ error: 'Enter a project name of 1-80 characters.' });
       }
-      if (!/^[A-Z0-9]{2,8}$/.test(key)) {
-        return res.status(400).json({ error: 'Enter a project key of 2-8 letters or numbers.' });
+      if (!/^[A-Z][A-Z0-9]{1,7}$/.test(key)) {
+        return res.status(400).json({ error: 'Enter a project key of 2-8 characters beginning with a letter.' });
       }
       if (!/^#[0-9A-Fa-f]{6}$/.test(colour)) {
         return res.status(400).json({ error: 'Choose a project colour in #RRGGBB format.' });

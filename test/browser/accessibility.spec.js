@@ -64,6 +64,128 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
   });
 }
 
+function projectFixture() {
+  return {
+    id: 'project-1',
+    workspaceId: 'workspace-1',
+    name: 'Operations',
+    key: 'OPS',
+    colour: '#86BC25',
+    description: 'Operations planning',
+    leadId: 'user-1',
+    archivedAt: null,
+    statuses: [
+      { id: 'status-todo', name: 'To do', category: 'todo', colour: '#64748B', position: 0 },
+      { id: 'status-active', name: 'In progress', category: 'active', colour: '#3B82F6', position: 1 },
+      { id: 'status-done', name: 'Done', category: 'done', colour: '#22C55E', position: 2 },
+    ],
+    labels: [],
+    nextTaskNumber: 1,
+  };
+}
+
+async function mockProjectApi(page, {
+  role = 'owner',
+  projects = [],
+  projectListStatus = 200,
+  listDelay = 0,
+} = {}) {
+  let project = projects[0] ? structuredClone(projects[0]) : null;
+  const projectList = projects.map((item) => structuredClone(item));
+  const tasks = [];
+  const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
+  const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
+
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const requestPath = url.pathname;
+    const method = route.request().method();
+    const send = async (status, body) => route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+
+    if (requestPath === '/api/auth/status') return send(200, { setupRequired: false });
+    if (requestPath === '/api/auth/me') {
+      return send(200, { user: { id: 'user-1', email: 'alex@example.com', displayName: 'Alex' } });
+    }
+    if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
+    if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
+    if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'GET') {
+      if (listDelay) await new Promise((resolve) => setTimeout(resolve, listDelay));
+      if (projectListStatus !== 200) return send(projectListStatus, { error: 'You do not have permission to view these projects.' });
+      return send(200, { projects: projectList });
+    }
+    if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) {
+        return send(403, { error: 'You do not have permission to do that.' });
+      }
+      const input = route.request().postDataJSON();
+      project = {
+        ...projectFixture(),
+        ...input,
+        id: 'project-1',
+        statuses: projectFixture().statuses,
+        labels: [],
+      };
+      projectList.push(project);
+      return send(201, { project });
+    }
+
+    const projectRoot = '/api/workspaces/workspace-1/projects/project-1';
+    if (requestPath === projectRoot && method === 'GET') return send(200, { project });
+    if (requestPath === `${projectRoot}/archive` && method === 'POST') {
+      project.archivedAt = new Date().toISOString();
+      const summary = projectList.find((item) => item.id === project.id);
+      if (summary) summary.archivedAt = project.archivedAt;
+      return send(200, { archivedAt: project.archivedAt });
+    }
+    if (requestPath === `${projectRoot}/restore` && method === 'POST') {
+      project.archivedAt = null;
+      const summary = projectList.find((item) => item.id === project.id);
+      if (summary) summary.archivedAt = null;
+      return send(200, { ok: true });
+    }
+    if (requestPath === projectRoot && method === 'DELETE') {
+      if (route.request().postDataJSON().name !== project.name) return send(400, { error: 'Type the exact project name to delete it.' });
+      const index = projectList.findIndex((item) => item.id === project.id);
+      if (index >= 0) projectList.splice(index, 1);
+      project = null;
+      tasks.length = 0;
+      return send(200, { ok: true });
+    }
+    if (requestPath === `${projectRoot}/tasks` && method === 'GET') return send(200, { tasks });
+    if (requestPath === `${projectRoot}/tasks` && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const created = {
+        id: `task-${tasks.length + 1}`,
+        number: `OPS-${tasks.length + 1}`,
+        title: input.data.title,
+        statusId: input.statusId,
+        status: 'todo',
+        statusName: project.statuses.find((item) => item.id === input.statusId)?.name,
+        labels: project.labels.filter((item) => input.labelIds.includes(item.id)),
+      };
+      tasks.push(created);
+      return send(201, { id: created.id, task: created, number: created.number, rev: tasks.length });
+    }
+    if (requestPath === `${projectRoot}/statuses` && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const status = { ...input, id: `status-${project.statuses.length}`, position: project.statuses.length };
+      project.statuses.push(status);
+      return send(201, { status });
+    }
+    if (requestPath === `${projectRoot}/labels` && method === 'POST') {
+      const label = { ...route.request().postDataJSON(), id: `label-${project.labels.length + 1}` };
+      project.labels.push(label);
+      return send(201, { label });
+    }
+
+    return send(200, {});
+  });
+}
+
 async function setTheme(page, theme) {
   await page.addInitScript(({ initialTheme, day }) => {
     localStorage.setItem('cortex-theme', initialTheme);
@@ -161,6 +283,7 @@ for (const theme of ['light', 'dark']) {
     await mockApi(page, { setupRequired: true });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Set up your workspace' })).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
   });
 
@@ -169,6 +292,7 @@ for (const theme of ['light', 'dark']) {
     await mockApi(page, { signedIn: false });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
   });
 
@@ -177,24 +301,118 @@ for (const theme of ['light', 'dark']) {
     await mockApi(page);
     await page.goto('/');
     await expect(page.getByText('Review close-out checklist')).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
 
     await page.getByText('Review close-out checklist').click();
     await expect(page.getByRole('dialog')).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
     await page.keyboard.press('Escape');
 
     await page.getByRole('tab', { name: 'Board' }).click();
     await expect(page.getByText('Review close-out checklist')).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole('button', { name: '1 overdue tasks' }).click();
     await expect(page.getByRole('region', { name: 'Overdue notifications' })).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
     await page.getByRole('button', { name: 'Close notifications' }).click();
 
     await page.getByRole('button', { name: 'Manage lists' }).click();
     await expect(page.getByRole('heading', { name: 'Manage workstreams and team owners' })).toBeVisible();
+    await expectNoLegacyBranding(page);
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project workspace has no serious ${theme}-theme accessibility violations`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByRole('button', { name: /OPS Operations/ })).toBeVisible();
+    await expectNoLegacyBranding(page);
+    await expectNoSeriousAxeViolations(page);
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
   });
 }
+
+test('project owners can create a project, manage statuses and labels, and add numbered tasks', async ({ page }) => {
+  await mockProjectApi(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+  await expectNoLegacyBranding(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await expectNoLegacyBranding(page);
+  await page.getByLabel('Project name').fill('Operations');
+  await page.getByLabel('Project key').fill('OPS');
+  await page.getByLabel('Description').fill('Operations planning');
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+  await expectNoLegacyBranding(page);
+
+  await page.getByLabel('New status').fill('Review');
+  await page.getByRole('button', { name: 'Add status' }).click();
+  await expect(page.getByLabel('Name for Review')).toHaveValue('Review');
+
+  await page.getByRole('textbox', { name: 'New label', exact: true }).fill('Urgent');
+  await page.getByRole('button', { name: 'Add label' }).click();
+  await expect(page.getByLabel('Name for label Urgent')).toHaveValue('Urgent');
+
+  await page.getByLabel('Task title').fill('Prepare release');
+  await page.getByLabel('Urgent', { exact: true }).check();
+  await page.getByRole('button', { name: 'Add task' }).click();
+  await expect(page.getByRole('cell', { name: 'OPS-1' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Prepare release' })).toBeVisible();
+  await expectNoLegacyBranding(page);
+});
+
+test('project list displays loading and permission-denied states', async ({ page }) => {
+  await mockProjectApi(page, { role: 'viewer', listDelay: 500, projectListStatus: 403 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.getByText('Loading projects…')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Project access unavailable' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('permission');
+  await expectNoLegacyBranding(page);
+  await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
+});
+
+test('project list displays a retryable error instead of an empty state on server failure', async ({ page }) => {
+  await mockProjectApi(page, { projectListStatus: 500 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.getByRole('heading', { name: 'Projects could not be loaded' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await expectNoLegacyBranding(page);
+});
+
+test('project UI makes archived projects read-only and requires the exact name to delete', async ({ page }) => {
+  await mockProjectApi(page, { projects: [projectFixture()] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: /OPS Operations/ }).click();
+  await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+  await page.getByRole('button', { name: 'Archive' }).click();
+  await expect(page.getByText('Archived project — all project content is read-only.')).toBeVisible();
+  await expectNoLegacyBranding(page);
+  await expect(page.getByRole('button', { name: 'Add task' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add label' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Restore project' }).click();
+  await expect(page.getByRole('button', { name: 'Archive' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Delete project' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete Operations?' });
+  await dialog.getByLabel('Project name').fill('Wrong name');
+  await expect(dialog.getByRole('button', { name: 'Delete project' })).toBeDisabled();
+  await dialog.getByLabel('Project name').fill('Operations');
+  await dialog.getByRole('button', { name: 'Delete project' }).click();
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+  await expectNoLegacyBranding(page);
+});

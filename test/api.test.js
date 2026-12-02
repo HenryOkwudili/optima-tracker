@@ -42,11 +42,49 @@ async function createSessionCookie(userId) {
   return `session=${token}`;
 }
 
+async function createProjectFixture(name = 'Project module') {
+  const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
+  const ownerCookie = await createSessionCookie(owner.id);
+  const origin = new URL(base).origin;
+  const workspace = await api('POST', '/api/workspaces', {
+    body: { name: `${name} workspace` },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(workspace.status, 201);
+  const key = `P${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const project = await api('POST', `/api/workspaces/${workspace.json.workspace.id}/projects`, {
+    body: { name, key, colour: '#4A7A0A', description: `${name} description`, leadId: owner.id },
+    headers: { Cookie: ownerCookie, Origin: origin },
+  });
+  assert.equal(project.status, 201);
+  return {
+    ownerId: owner.id,
+    ownerCookie,
+    origin,
+    workspaceId: workspace.json.workspace.id,
+    project: project.json.project,
+  };
+}
+
+async function addWorkspaceRole(workspaceId, role, prefix) {
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const inserted = await pool.query(
+    'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+    [`${prefix}-${role}-${suffix}@example.test`, role, 'scrypt$unused$unused'],
+  );
+  await pool.query(
+    'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+    [workspaceId, inserted.rows[0].id, role],
+  );
+  return { id: inserted.rows[0].id, cookie: await createSessionCookie(inserted.rows[0].id) };
+}
+
 test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      project_task_labels, project_labels, project_statuses, projects,
       invitations, password_resets, sessions, workspace_members, workspaces,
       users, schema_migrations, docs, meta, audit, app_settings
     CASCADE
@@ -554,6 +592,7 @@ test('project creation applies workspace permissions, creates default statuses, 
     body: { name: 'Project QA' },
     headers: { Cookie: ownerCookie, Origin: origin },
   });
+
   const workspaceId = createdWorkspace.json.workspace.id;
 
   const cookies = { owner: ownerCookie };
@@ -585,7 +624,7 @@ test('project creation applies workspace permissions, creates default statuses, 
       response.json.project.statuses.map(({ name, category, position }) => ({ name, category, position })),
       [
         { name: 'To do', category: 'todo', position: 0 },
-        { name: 'In progress', category: 'in_progress', position: 1 },
+        { name: 'In progress', category: 'active', position: 1 },
         { name: 'Done', category: 'done', position: 2 },
       ],
     );
@@ -660,4 +699,283 @@ test('project creation applies workspace permissions, creates default statuses, 
     body: { name: 'Deleted workspace', key: 'GONE', colour: '#FFFFFF' },
     headers: { Cookie: ownerCookie, Origin: origin },
   })).status, 404);
+});
+
+test('project tasks receive unique sequential keys under concurrent creates and never reuse deleted numbers', async () => {
+  const fixture = await createProjectFixture('Numbered project');
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'numbered');
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'numbered');
+  const path = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/tasks`;
+  const headers = { Cookie: member.cookie, Origin: fixture.origin };
+  const creates = await Promise.all(Array.from({ length: 20 }, (_, index) => api('POST', path, {
+    body: { data: task({ title: `Concurrent ${index}` }) },
+    headers,
+  })));
+  assert.ok(creates.every((response) => response.status === 201));
+  const numbers = creates.map((response) => response.json.number).sort((a, b) => {
+    return Number(a.split('-').at(-1)) - Number(b.split('-').at(-1));
+  });
+  assert.deepEqual(
+    numbers,
+    Array.from({ length: 20 }, (_, index) => `${fixture.project.key}-${index + 1}`),
+  );
+  assert.equal(new Set(numbers).size, 20);
+
+  const listed = await api('GET', path, { headers: { Cookie: viewer.cookie } });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.json.tasks.length, 20);
+  assert.equal(listed.json.tasks[0].number, `${fixture.project.key}-1`);
+
+  const denied = await api('POST', path, {
+    body: { data: task({ title: 'Viewer cannot create' }) },
+    headers: { Cookie: viewer.cookie, Origin: fixture.origin },
+  });
+  assert.equal(denied.status, 403);
+
+  const deleted = await api('DELETE', `/api/tasks/${creates[0].json.id}`, {
+    body: {},
+    headers: { Cookie: member.cookie, Origin: fixture.origin },
+  });
+  assert.equal(deleted.status, 200);
+  const next = await api('POST', path, {
+    body: { data: task({ title: 'After deletion' }) },
+    headers,
+  });
+  assert.equal(next.status, 201);
+  assert.equal(next.json.number, `${fixture.project.key}-21`);
+});
+
+test('project status and label management enforce roles, reassignment, uniqueness, and event recording', async () => {
+  const fixture = await createProjectFixture('Project settings');
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'settings');
+  const admin = await addWorkspaceRole(fixture.workspaceId, 'admin', 'settings');
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'settings');
+  const projectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const headers = (cookie) => ({ Cookie: cookie, Origin: fixture.origin });
+
+  const memberStatus = await api('POST', `${projectPath}/statuses`, {
+    body: { name: 'Blocked', category: 'active', colour: '#B91C1C' },
+    headers: headers(member.cookie),
+  });
+  assert.equal(memberStatus.status, 403);
+  const doneStatus = fixture.project.statuses.find((status) => status.category === 'done');
+  assert.equal((await api('DELETE', `${projectPath}/statuses/${doneStatus.id}`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+
+  const createdStatus = await api('POST', `${projectPath}/statuses`, {
+    body: { name: 'Review', category: 'active', colour: '#B91C1C' },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(createdStatus.status, 201);
+  const review = createdStatus.json.status;
+  const updatedStatus = await api('PATCH', `${projectPath}/statuses/${review.id}`, {
+    body: { name: 'Ready for review', category: 'todo', colour: '#7C3AED' },
+    headers: headers(admin.cookie),
+  });
+  assert.equal(updatedStatus.status, 200);
+  assert.equal(updatedStatus.json.status.category, 'todo');
+
+  const orderedIds = [...fixture.project.statuses.map((status) => status.id), review.id].reverse();
+  assert.equal((await api('POST', `${projectPath}/statuses/reorder`, {
+    body: { statusIds: orderedIds },
+    headers: headers(admin.cookie),
+  })).status, 200);
+  const reordered = await api('GET', projectPath, { headers: { Cookie: fixture.ownerCookie } });
+  assert.deepEqual(
+    reordered.json.project.statuses.map((status) => status.id),
+    orderedIds,
+  );
+
+  const viewerLabel = await api('POST', `${projectPath}/labels`, {
+    body: { name: 'Viewer label', colour: '#2563EB' },
+    headers: headers(viewer.cookie),
+  });
+  assert.equal(viewerLabel.status, 403);
+  const createdLabel = await api('POST', `${projectPath}/labels`, {
+    body: { name: 'Urgent', colour: '#2563EB' },
+    headers: headers(member.cookie),
+  });
+  assert.equal(createdLabel.status, 201);
+  const labelId = createdLabel.json.label.id;
+  assert.equal((await api('POST', `${projectPath}/labels`, {
+    body: { name: 'urgent', colour: '#111111' },
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+  assert.equal((await api('PATCH', `${projectPath}/labels/${labelId}`, {
+    body: { name: 'Important' },
+    headers: headers(member.cookie),
+  })).status, 403);
+  assert.equal((await api('PATCH', `${projectPath}/labels/${labelId}`, {
+    body: { name: 'Important', colour: '#16A34A' },
+    headers: headers(admin.cookie),
+  })).status, 200);
+
+  const createdTask = await api('POST', `${projectPath}/tasks`, {
+    body: {
+      data: task({ title: 'Review task' }),
+      statusId: review.id,
+      labelIds: [labelId],
+    },
+    headers: headers(member.cookie),
+  });
+  assert.equal(createdTask.status, 201);
+  const listed = await api('GET', `${projectPath}/tasks`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.json.tasks[0].labels[0].name, 'Important');
+  assert.equal(listed.json.tasks[0].number, `${fixture.project.key}-1`);
+
+  const missingReplacement = await api('DELETE', `${projectPath}/statuses/${review.id}`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(missingReplacement.status, 409);
+  const reassigned = await api('DELETE', `${projectPath}/statuses/${review.id}`, {
+    body: { replacementStatusId: fixture.project.statuses[0].id },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(reassigned.status, 200);
+  const storedTask = await pool.query(
+    'SELECT project_status_id,data->>\'status\' AS status FROM docs WHERE id=$1',
+    [createdTask.json.id],
+  );
+  assert.equal(storedTask.rows[0].project_status_id, fixture.project.statuses[0].id);
+  assert.equal(storedTask.rows[0].status, 'todo');
+
+  assert.equal((await api('DELETE', `${projectPath}/labels/${labelId}`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  })).status, 200);
+  const labelLinks = await pool.query('SELECT count(*)::int AS count FROM project_task_labels WHERE task_id=$1', [createdTask.json.id]);
+  assert.equal(labelLinks.rows[0].count, 0);
+
+  const audit = await pool.query(
+    `SELECT count(*)::int AS count FROM audit_log
+     WHERE workspace_id=$1 AND action IN ('create_project_status','update_project_status','delete_project_status',
+                                          'create_project_label','update_project_label','delete_project_label')`,
+    [fixture.workspaceId],
+  );
+  assert.equal(audit.rows[0].count, 6);
+  const events = await pool.query(
+    `SELECT count(*)::int AS count FROM domain_events
+     WHERE workspace_id=$1 AND event_type IN ('project.status_created','project.status_updated',
+                                               'project.statuses_reordered','project.status_deleted',
+                                               'project.label_created','project.label_updated','project.label_deleted')`,
+    [fixture.workspaceId],
+  );
+  assert.equal(events.rows[0].count, 7);
+});
+
+test('projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name', async () => {
+  const fixture = await createProjectFixture('Lifecycle project');
+  const otherWorkspace = await createProjectFixture('Separate workspace');
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'lifecycle');
+  const projectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const headers = (cookie) => ({ Cookie: cookie, Origin: fixture.origin });
+
+  assert.equal((await api('GET', `/api/workspaces/${otherWorkspace.workspaceId}/projects/${fixture.project.id}`, {
+    headers: { Cookie: fixture.ownerCookie },
+  })).status, 404);
+  assert.equal((await api('POST', `${projectPath}/archive`, {
+    body: {},
+    headers: headers(viewer.cookie),
+  })).status, 403);
+  const taskCreated = await api('POST', `${projectPath}/tasks`, {
+    body: { data: task({ title: 'Lifecycle task' }) },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(taskCreated.status, 201);
+  const subtaskCreated = await api('POST', '/api/subtasks', {
+    body: { data: { parent: taskCreated.json.id, title: 'Lifecycle subtask', done: false, owner: '', createdAt: Date.now() } },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(subtaskCreated.status, 201);
+  const labelCreated = await api('POST', `${projectPath}/labels`, {
+    body: { name: 'Lifecycle label', colour: '#2563EB' },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(labelCreated.status, 201);
+
+  const archived = await api('POST', `${projectPath}/archive`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(archived.status, 200);
+  assert.ok(archived.json.archivedAt);
+  assert.equal((await api('POST', `${projectPath}/tasks`, {
+    body: { data: task({ title: 'Archived write' }) },
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+  assert.equal((await api('POST', `${projectPath}/statuses`, {
+    body: { name: 'Archived status', category: 'active', colour: '#B91C1C' },
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+  assert.equal((await api('POST', `${projectPath}/labels`, {
+    body: { name: 'Archived label', colour: '#B91C1C' },
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+  assert.equal((await api('PATCH', projectPath, {
+    body: { name: 'Changed while archived' },
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+  assert.equal((await api('POST', `${projectPath}/restore`, {
+    body: {},
+    headers: headers(viewer.cookie),
+  })).status, 403);
+
+  const restored = await api('POST', `${projectPath}/restore`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(restored.status, 200);
+  assert.equal((await api('POST', `${projectPath}/restore`, {
+    body: {},
+    headers: headers(fixture.ownerCookie),
+  })).status, 409);
+
+  assert.equal((await api('DELETE', projectPath, {
+    body: { name: 'Wrong name' },
+    headers: headers(fixture.ownerCookie),
+  })).status, 400);
+  assert.equal((await api('DELETE', projectPath, {
+    body: { name: fixture.project.name },
+    headers: headers(viewer.cookie),
+  })).status, 403);
+
+  const deleted = await api('DELETE', projectPath, {
+    body: { name: fixture.project.name },
+    headers: headers(fixture.ownerCookie),
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await api('GET', projectPath, {
+    headers: { Cookie: fixture.ownerCookie },
+  })).status, 404);
+  const projectRows = await pool.query('SELECT count(*)::int AS count FROM projects WHERE id=$1', [fixture.project.id]);
+  assert.equal(projectRows.rows[0].count, 0);
+  const taskRows = await pool.query('SELECT count(*)::int AS count FROM docs WHERE id=$1', [taskCreated.json.id]);
+  assert.equal(taskRows.rows[0].count, 0);
+  const subtaskRows = await pool.query('SELECT count(*)::int AS count FROM docs WHERE id=$1', [subtaskCreated.json.id]);
+  assert.equal(subtaskRows.rows[0].count, 0);
+  const labelRows = await pool.query('SELECT count(*)::int AS count FROM project_labels WHERE id=$1', [labelCreated.json.label.id]);
+  assert.equal(labelRows.rows[0].count, 0);
+  const statusRows = await pool.query('SELECT count(*)::int AS count FROM project_statuses WHERE project_id=$1', [fixture.project.id]);
+  assert.equal(statusRows.rows[0].count, 0);
+
+  const audit = await pool.query(
+    `SELECT action FROM audit_log WHERE workspace_id=$1 AND target_id=$2
+     AND action IN ('archive_project','restore_project','delete_project') ORDER BY id`,
+    [fixture.workspaceId, fixture.project.id],
+  );
+  assert.deepEqual(audit.rows.map((row) => row.action), ['archive_project', 'restore_project', 'delete_project']);
+  const outbox = await pool.query(
+    `SELECT e.event_type FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.aggregate_id=$2
+       AND e.event_type IN ('project.archived','project.restored','project.deleted')
+     ORDER BY e.id`,
+    [fixture.workspaceId, fixture.project.id],
+  );
+  assert.deepEqual(outbox.rows.map((row) => row.event_type), ['project.archived', 'project.restored', 'project.deleted']);
 });

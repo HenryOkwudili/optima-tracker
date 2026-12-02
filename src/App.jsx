@@ -6,6 +6,7 @@ import KanbanBoard from './components/KanbanBoard.jsx';
 import ManageOptionsDialog from './components/ManageOptionsDialog.jsx';
 import Notifications from './components/Notifications.jsx';
 import Overview from './components/Overview.jsx';
+import ProjectWorkspace from './components/ProjectWorkspace.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
@@ -67,6 +68,7 @@ export default function App() {
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionKind, setManageOptionKind] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [page, setPage] = useState('tracker');
   const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
   const revision = useRef(null);
   const syncing = useRef(false);
@@ -356,6 +358,8 @@ export default function App() {
     <Sidebar
       collapsed={isCollapsed}
       onCollapse={onCollapse}
+      onPageChange={(value) => { setPage(value); setMobileMenuOpen(false); }}
+      page={page}
       onAddOwner={() => { setManageOptionKind('owners'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
       onAddWorkstream={() => { setManageOptionKind('workstreams'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
       onManageOptions={() => { setManageOptionKind(null); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
@@ -399,6 +403,7 @@ export default function App() {
       <div className="hidden h-screen lg:sticky lg:top-0 lg:block">{renderSidebar(collapsed, () => setCollapsed((value) => !value))}</div>
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
+        {page === 'projects' ? <ProjectWorkspace workspace={authWorkspace} /> : <>
         <DashboardHeader
           allDays={allDays}
           canWrite={canWrite}
@@ -452,7 +457,9 @@ export default function App() {
             <span>Shortcuts: <b className="text-slate-700 dark:text-slate-200">N</b> new task, <b className="text-slate-700 dark:text-slate-200">/</b> search, <b className="text-slate-700 dark:text-slate-200">[</b> sidebar</span>
           </footer>
         </div>
+        </>}
       </main>
+      {page === 'tracker' && <>
       {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { setSelectedTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} /></div>}
       {selectedTask && <TaskDialog
         canWrite={canWrite}
@@ -477,6 +484,7 @@ export default function App() {
         owners={owners}
         workstreams={workstreams}
       />}
+      </>}
     </div>
   );
 }

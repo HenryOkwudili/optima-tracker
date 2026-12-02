@@ -28,13 +28,17 @@
 
 The BRD's “Built” labels are planning metadata, not evidence. Each requirement is being reclassified from repository code and named tests in `docs/GAP_ANALYSIS.md`.
 
-The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the smaller assets currently in this repository**:
+The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 17 named `node:test` cases exist (16 real-PostgreSQL integration cases and one mock API case); the original baseline's 12 named tests are retained.
-- Browser tests: six Playwright cases exist. They cover setup, sign-in, and tracker screens; they are not the BRD's 17 end-to-end scenarios and mock API responses.
-- Accessibility: axe-core runs 14 WCAG 2.1 A/AA scans across setup, sign-in, list, task dialog, board, overdue notifications, and options screens in light and dark themes. Serious/critical violations fail.
+- API tests: 22 named `node:test` cases exist (21 real-PostgreSQL integration cases and one public API case); the original baseline's 12 named tests are retained.
+- Browser tests: 16 Playwright cases exist. They cover setup, sign-in, tracker and project screens; they are not the BRD's 17 end-to-end scenarios and mock API responses.
+- Accessibility: axe-core runs 18 WCAG 2.1 A/AA scans across setup, sign-in, tracker and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
+
+## PRJ Must module (2 December 2026)
+
+FR-PRJ-01 through FR-PRJ-06 were all missing from `backup/pre-copilot`: that baseline has no project route, project migration, or project UI/navigation. The current module adds workspace-scoped project and status/label persistence, project task numbering, lifecycle routes, and the Projects workspace UI. The `docs.project_id` column introduced as `text` by migration 003 is retained for compatibility; project UUIDs are stored there as text, while project/status/label relations use UUID columns. Queries explicitly cast project UUID parameters when comparing against that legacy text column.
 
 ## FR-BRN-01 branding and retained identifiers (2 December 2026)
 

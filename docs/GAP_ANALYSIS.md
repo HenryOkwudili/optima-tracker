@@ -1,6 +1,6 @@
 # Gap Analysis
 
-Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its full acceptance criterion has a named automated test. No functional requirement currently meets that bar.
+Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -33,12 +33,12 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-WSP-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-11 | Planned | Partial | Africa/Lagos default and validated IANA timezone setting updates exist; due/scheduled semantics remain absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; migration 001 and `server/routes/workspaces.js` |
 | FR-WSP-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-01 | Built | Partial | Workspace-scoped project creation validates name/key/colour/lead, seeds default statuses and rejects duplicate keys; no project UI or broader project lifecycle exists. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; migration 004 and `server/routes/projects.js` |
-| FR-PRJ-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-PRJ-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-01 | Built | Done | Workspace-scoped project creation, validation, lead selection and default statuses are exposed in the project UI; loading, empty, error and role-denied states are present. Missing from `backup/pre-copilot`. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; `project owners can create a project, manage statuses and labels, and add numbered tasks`; `project list displays loading and permission-denied states`; project axe scans |
+| FR-PRJ-02 | Built | Done | Server allocates unique, non-reused sequential KEY-n values transactionally; UI lists and creates numbered project tasks. Missing from `backup/pre-copilot`. | `project tasks receive unique sequential keys under concurrent creates and never reuse deleted numbers`; browser project task creation |
+| FR-PRJ-03 | Built | Done | Statuses can be added, renamed, recoloured, categorized, reordered and deleted with reassignment; server preserves at least one open and done status. Missing from `backup/pre-copilot`. | `project status and label management enforce roles, reassignment, uniqueness, and event recording`; browser status creation; project axe scans |
+| FR-PRJ-04 | Built | Done | Members create labels; Admins/Owners rename, recolour and delete; case-insensitive uniqueness and task-link cascade are enforced. Missing from `backup/pre-copilot`. | `project status and label management enforce roles, reassignment, uniqueness, and event recording`; browser label/task creation; project axe scans |
+| FR-PRJ-05 | Built | Done | Archive/restore is role-protected; archived projects show read-only state and server rejects project, task, status and label writes. Missing from `backup/pre-copilot`. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name`; `project UI makes archived projects read-only and requires the exact name to delete`; project detail axe scans |
+| FR-PRJ-06 | Built | Done | UI requires the exact project name; server refuses mismatches and deletes tasks, subtasks, statuses and labels with the project. Missing from `backup/pre-copilot`. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name`; `project UI makes archived projects read-only and requires the exact name to delete` |
 | FR-PRJ-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -186,14 +186,14 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-02 | Partial | 30-day session created, but sliding renewal is absent. | No named rule-complete acceptance test |
 | BRL-03 | Partial | Password reset token expiry exists; invitations absent and reset expiry/one-use not tested. | No named rule-complete acceptance test |
 | BRL-04 | Partial | Workspace name has length check; other entity limits cannot be applied without those entities. | No named rule-complete acceptance test |
-| BRL-05 | Partial | Project keys are constrained to 2-8 uppercase alphanumerics and unique per workspace; task numbering and never-reuse behavior are absent. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; no task-number test |
+| BRL-05 | Partial | Project keys are constrained to 2-8 uppercase alphanumerics and unique per workspace; sequential task numbers are transactional and never reused. | `project creation applies workspace permissions, creates default statuses, and rejects duplicate keys`; `project tasks receive unique sequential keys under concurrent creates and never reuse deleted numbers` |
 | BRL-06 | Partial | Title has basic validation; BRD estimate, points, comments and mentions rules absent. | No named rule-complete acceptance test |
 | BRL-07 | Partial | Legacy date/time fields; timezone setting validation exists but full date/time validation remains absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; no rule-complete date/time acceptance test |
-| BRL-08 | Missing | No project status entities. | No named rule-complete acceptance test |
-| BRL-09 | Missing | No label/status/custom-field domain entities. | No named rule-complete acceptance test |
+| BRL-08 | Partial | Project status entities enforce categories and at least one open/done status; remaining BRD-wide status rules are not fully covered. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
+| BRL-09 | Partial | Project status and label entities exist with category, colour, case-insensitive label uniqueness and task association; custom-field entities remain absent. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
 | BRL-10 | Missing | No task relation graph. | No named rule-complete acceptance test |
 | BRL-11 | Missing | No sprint model. | No named rule-complete acceptance test |
-| BRL-12 | Missing | No archived project behavior. | No named rule-complete acceptance test |
+| BRL-12 | Partial | Project archive/restore and read-only writes are implemented; broader archived-entity behavior remains incomplete. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name` |
 | BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
 | BRL-14 | Divergent | Generic delete is not creator/Admin-gated; task soft-delete excludes comments/files/relations. | No named rule-complete acceptance test |
 | BRL-15 | Missing | No attachment system. | No named rule-complete acceptance test |
@@ -254,13 +254,13 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | Status | Count |
 |---|---:|
-| Done | 0 |
-| Partial | 58 |
-| Missing | 163 |
+| Done | 6 |
+| Partial | 60 |
+| Missing | 155 |
 | Divergent | 7 |
 | **Total rows** | **228** |
 
-The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **0**. BRD statuses are retained per row but not treated as evidence.
+The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **6**. BRD statuses are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 
