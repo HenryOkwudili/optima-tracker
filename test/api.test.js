@@ -860,6 +860,42 @@ test('project tasks receive unique sequential keys and reject legacy-route acces
   assert.equal(next.json.number, `${fixture.project.key}-21`);
 });
 
+test('project task search matches titles and keys within the authorized project', async () => {
+  const fixture = await createProjectFixture('Searchable project');
+  const path = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/tasks`;
+  const first = await createProjectTask(fixture, fixture.project, 'Prepare release plan');
+  await createProjectTask(fixture, fixture.project, 'Review unrelated work');
+  const subtask = await api('POST', `/api/tasks/${first.id}/subtasks`, {
+    body: { title: 'Review release notes', status: 'todo' },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(subtask.status, 201);
+
+  const byTitle = await api('GET', `${path}?q=${encodeURIComponent('release PLAN')}`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(byTitle.status, 200);
+  assert.deepEqual(byTitle.json.tasks.map((item) => item.id), [first.id]);
+  assert.deepEqual(byTitle.json.tasks[0].subtasks.map((item) => item.id), [subtask.json.subtask.id]);
+  assert.ok(byTitle.json.tasks[0].createdAt);
+
+  const byKey = await api('GET', `${path}?q=${encodeURIComponent(`${fixture.project.key}-1`)}`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(byKey.status, 200);
+  assert.deepEqual(byKey.json.tasks.map((item) => item.id), [first.id]);
+
+  const noMatch = await api('GET', `${path}?q=not-found`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(noMatch.status, 200);
+  assert.deepEqual(noMatch.json.tasks, []);
+  assert.equal((await api('GET', `${path}?q=release`, { anonymous: true })).status, 401);
+  assert.equal((await api('GET', `${path}?q=${'x'.repeat(201)}`, {
+    headers: { Cookie: fixture.ownerCookie },
+  })).status, 400);
+});
+
 test('project status and label management enforce roles, reassignment, uniqueness, and event recording', async () => {
   const fixture = await createProjectFixture('Project settings');
   const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'settings');
@@ -1286,6 +1322,7 @@ test('workspace B receives the same 404 for workspace A data across every implem
     ['DELETE', `${projectPathA}/labels/${labelA.json.label.id}`, `${unknownProjectPath}/labels/${crypto.randomUUID()}`, {}],
     ['POST', `${projectPathA}/tasks`, `${unknownProjectPath}/tasks`, { data: task() }],
     ['GET', `${projectPathA}/tasks`, `${unknownProjectPath}/tasks`, undefined],
+    ['GET', `${projectPathA}/tasks?q=private`, `${unknownProjectPath}/tasks?q=private`, undefined],
     ['PUT', `${projectPathA}/tasks/${taskA.json.id}/labels`, `${unknownProjectPath}/tasks/${crypto.randomUUID()}/labels`, { labelIds: [labelA.json.label.id] }],
   ];
   for (const [method, foreignPath, unknownPath, body] of projectCases) {

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
-import { toDateInput } from '../utils.js';
+import { isFinished, shiftDate, toDateInput } from '../utils.js';
 import ProjectBacklog from './ProjectBacklog.jsx';
 import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
@@ -24,7 +24,33 @@ function formatFieldValue(field, value) {
   return field.field_type === 'checkbox' ? (value ? 'Checked' : 'Unchecked') : String(value);
 }
 
-export default function ProjectWorkspace({ workspace }) {
+const defaultTaskFilters = {
+  status: 'all',
+  assignee: 'all',
+  priority: 'all',
+  label: 'all',
+  due: 'all',
+  sprint: 'all',
+  hideDone: false,
+  showSubtasks: false,
+};
+
+function readTaskViewPreferences(workspaceId, projectId) {
+  const defaults = { projectId, groupBy: 'none', sortBy: 'key', sortDirection: 'asc' };
+  try {
+    const saved = JSON.parse(localStorage.getItem(`cortex-project-view-${workspaceId}-${projectId}`) || '{}');
+    return {
+      ...defaults,
+      groupBy: ['none', 'status', 'assignee', 'priority', 'label'].includes(saved.groupBy) ? saved.groupBy : defaults.groupBy,
+      sortBy: ['key', 'title', 'priority', 'due', 'status', 'created', 'updated'].includes(saved.sortBy) ? saved.sortBy : defaults.sortBy,
+      sortDirection: saved.sortDirection === 'desc' ? 'desc' : 'asc',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export default function ProjectWorkspace({ workspace, userId }) {
   const [projects, setProjects] = useState([]);
   const [members, setMembers] = useState([]);
   const [projectId, setProjectId] = useState('');
@@ -49,6 +75,17 @@ export default function ProjectWorkspace({ workspace }) {
   const [newTaskLabels, setNewTaskLabels] = useState([]);
   const [newTaskSprintId, setNewTaskSprintId] = useState('');
   const [relationsTaskId, setRelationsTaskId] = useState('');
+  const [taskSearch, setTaskSearch] = useState('');
+  const [searchTaskIds, setSearchTaskIds] = useState(null);
+  const [taskSearchLoading, setTaskSearchLoading] = useState(false);
+  const [taskSearchError, setTaskSearchError] = useState('');
+  const [taskFilters, setTaskFilters] = useState(defaultTaskFilters);
+  const [taskViewPreferences, setTaskViewPreferences] = useState({
+    projectId: '',
+    groupBy: 'none',
+    sortBy: 'key',
+    sortDirection: 'asc',
+  });
   const [customFieldFilters, setCustomFieldFilters] = useState({});
   const [groupFieldId, setGroupFieldId] = useState('');
   const [sortFieldId, setSortFieldId] = useState('');
@@ -62,7 +99,46 @@ export default function ProjectWorkspace({ workspace }) {
   const selectedProjectPath = workspace && projectId ? projectPath(workspace.id, projectId) : '';
   const relationsTask = tasks.find((task) => task.id === relationsTaskId);
   const customFields = project?.customFields || [];
-  const filteredTasks = tasks.filter((task) => customFields.every((field) => {
+  const searchableTasks = tasks
+    .filter((task) => searchTaskIds === null || searchTaskIds.has(task.id))
+    .flatMap((task) => [
+      task,
+      ...(taskFilters.showSubtasks ? (task.subtasks || []).map((subtask, index) => ({
+        ...subtask,
+        id: `subtask:${subtask.id}`,
+        number: `${task.number}.${index + 1}`,
+        labels: task.labels || [],
+        sprintId: task.sprintId,
+        priority: task.priority,
+        day: task.day,
+        due: task.due,
+        customFieldValues: task.customFieldValues,
+        parentTask: task,
+        isSubtask: true,
+      })) : []),
+    ]);
+  const today = toDateInput();
+  const nextWeek = shiftDate(today, 7);
+  const filteredTasks = searchableTasks.filter((task) => {
+    const selectedStatus = project?.statuses.find((status) => status.id === taskFilters.status);
+    if (taskFilters.status !== 'all' && task.statusId !== taskFilters.status
+      && task.status !== selectedStatus?.category && task.statusName !== selectedStatus?.name) return false;
+    if (taskFilters.assignee === '__none' && (task.assigneeId || task.owner)) return false;
+    if (taskFilters.assignee === '__me' && task.assigneeId !== userId
+      && task.owner !== members.find((member) => member.id === userId)?.displayName) return false;
+    if (taskFilters.assignee !== 'all' && !['__none', '__me'].includes(taskFilters.assignee)
+      && task.assigneeId !== taskFilters.assignee
+      && task.owner !== members.find((member) => member.id === taskFilters.assignee)?.displayName) return false;
+    if (taskFilters.priority !== 'all' && task.priority !== taskFilters.priority) return false;
+    if (taskFilters.label !== 'all' && !(task.labels || []).some((label) => label.id === taskFilters.label)) return false;
+    if (taskFilters.sprint === '__backlog' && task.sprintId) return false;
+    if (taskFilters.sprint !== 'all' && taskFilters.sprint !== '__backlog' && task.sprintId !== taskFilters.sprint) return false;
+    if (taskFilters.hideDone && (task.statusCategory === 'done' || isFinished(task.status))) return false;
+    if (taskFilters.due === 'none' && task.day) return false;
+    if (taskFilters.due === 'overdue' && (!task.day || task.day >= today || task.statusCategory === 'done' || isFinished(task.status))) return false;
+    if (taskFilters.due === 'today' && task.day !== today) return false;
+    if (taskFilters.due === 'next-7' && (!task.day || task.day <= today || task.day > nextWeek)) return false;
+    return customFields.every((field) => {
     const filter = customFieldFilters[field.id];
     if (!filter) return true;
     const value = task.customFieldValues?.[field.id];
@@ -70,21 +146,63 @@ export default function ProjectWorkspace({ workspace }) {
     const text = String(value).toLocaleLowerCase();
     const query = filter.toLocaleLowerCase();
     return ['choice', 'checkbox'].includes(field.field_type) ? text === query : text.includes(query);
-  }));
-  const sortField = customFields.find((field) => field.id === sortFieldId);
-  const orderedTasks = [...filteredTasks].sort((a, b) => {
-    if (!sortField) return 0;
-    const left = a.customFieldValues?.[sortField.id];
-    const right = b.customFieldValues?.[sortField.id];
-    if (left === undefined || left === null) return right === undefined || right === null ? 0 : 1;
-    if (right === undefined || right === null) return -1;
-    const compared = sortField.field_type === 'number'
-      ? Number(left) - Number(right)
-      : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
-    return sortDirection === 'asc' ? compared : -compared;
+    });
   });
+  const sortField = customFields.find((field) => field.id === sortFieldId);
+  const taskPriority = { urgent: 0, high: 1, med: 2, low: 3, none: 4 };
+  const compareTaskView = (a, b) => {
+    if (sortField) {
+      const left = a.customFieldValues?.[sortField.id];
+      const right = b.customFieldValues?.[sortField.id];
+      if (left === undefined || left === null) {
+        if (right !== undefined && right !== null) return 1;
+      } else if (right === undefined || right === null) {
+        return -1;
+      } else {
+        const compared = sortField.field_type === 'number'
+          ? Number(left) - Number(right)
+          : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+        if (compared) return sortDirection === 'asc' ? compared : -compared;
+      }
+    }
+    let comparison = 0;
+    if (taskViewPreferences.sortBy === 'key') {
+      comparison = String(a.number || '').localeCompare(String(b.number || ''), undefined, { numeric: true, sensitivity: 'base' });
+    } else if (taskViewPreferences.sortBy === 'title') {
+      comparison = String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'base' });
+    } else if (taskViewPreferences.sortBy === 'priority') {
+      comparison = (taskPriority[a.priority] ?? 4) - (taskPriority[b.priority] ?? 4);
+    } else if (taskViewPreferences.sortBy === 'due') {
+      comparison = String(a.day || '9999-12-31').localeCompare(String(b.day || '9999-12-31'));
+    } else if (taskViewPreferences.sortBy === 'status') {
+      comparison = String(a.statusName || a.status || '').localeCompare(String(b.statusName || b.status || ''), undefined, { numeric: true, sensitivity: 'base' });
+    } else {
+      const field = taskViewPreferences.sortBy === 'created' ? 'createdAt' : 'updatedAt';
+      comparison = String(a[field] || '9999').localeCompare(String(b[field] || '9999'));
+    }
+    if (comparison) return taskViewPreferences.sortDirection === 'asc' ? comparison : -comparison;
+    return 0;
+  };
+  const orderedTasks = [...filteredTasks].sort(compareTaskView);
   const groupField = customFields.find((field) => field.id === groupFieldId);
-  const taskGroups = groupField
+  const groupBy = taskViewPreferences.groupBy;
+  const groupLabel = groupField?.name || ({ status: 'Status', assignee: 'Assignee', priority: 'Priority', label: 'Label' }[groupBy] || '');
+  const taskGroups = groupBy !== 'none'
+    ? [...orderedTasks.reduce((groups, task) => {
+      let values;
+      if (groupBy === 'status') values = [task.statusName || task.status || ''];
+      else if (groupBy === 'assignee') values = [task.owner || members.find((member) => member.id === task.assigneeId)?.displayName || 'Unassigned'];
+      else if (groupBy === 'priority') values = [task.priority || ''];
+      else values = (task.labels || []).map((label) => label.name);
+      if (!values.length) values = [''];
+      for (const value of values) {
+        const key = value || '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(task);
+      }
+      return groups;
+    }, new Map())].map(([value, groupedTasks]) => ({ value, tasks: groupedTasks }))
+    : groupField
     ? [...orderedTasks.reduce((groups, task) => {
       const value = task.customFieldValues?.[groupField.id];
       const key = value === undefined || value === null ? '' : String(value);
@@ -94,6 +212,20 @@ export default function ProjectWorkspace({ workspace }) {
     }, new Map())].map(([value, groupedTasks]) => ({ value, tasks: groupedTasks }))
     : [{ value: '', tasks: orderedTasks }];
   const activeFieldFilters = Object.values(customFieldFilters).filter(Boolean).length;
+  const activeTaskFilterCount = [
+    taskSearch.trim(),
+    taskFilters.status !== 'all',
+    taskFilters.assignee !== 'all',
+    taskFilters.priority !== 'all',
+    taskFilters.label !== 'all',
+    taskFilters.due !== 'all',
+    taskFilters.sprint !== 'all',
+    taskFilters.hideDone,
+    taskFilters.showSubtasks,
+  ].filter(Boolean).length + activeFieldFilters;
+  const projectTaskRowCount = tasks.length + (taskFilters.showSubtasks
+    ? tasks.reduce((count, task) => count + (task.subtasks || []).length, 0)
+    : 0);
 
   function showError(requestError) {
     setDenied(requestError.status === 403);
@@ -174,6 +306,10 @@ export default function ProjectWorkspace({ workspace }) {
     setTasks([]);
     setSprints([]);
     setRelationsTaskId('');
+    setTaskSearch('');
+    setSearchTaskIds(null);
+    setTaskSearchError('');
+    setTaskFilters(defaultTaskFilters);
     setCustomFieldFilters({});
     setGroupFieldId('');
     setSortFieldId('');
@@ -182,9 +318,64 @@ export default function ProjectWorkspace({ workspace }) {
     if (projectId) loadProjectDetails(projectId);
   }, [projectId, workspace?.id]);
 
+  useEffect(() => {
+    if (!projectId || !workspace?.id) return;
+    setTaskViewPreferences(readTaskViewPreferences(workspace.id, projectId));
+  }, [projectId, workspace?.id]);
+
+  useEffect(() => {
+    if (!projectId || taskViewPreferences.projectId !== projectId || !workspace?.id) return;
+    try {
+      localStorage.setItem(`cortex-project-view-${workspace.id}-${projectId}`, JSON.stringify({
+        groupBy: taskViewPreferences.groupBy,
+        sortBy: taskViewPreferences.sortBy,
+        sortDirection: taskViewPreferences.sortDirection,
+      }));
+    } catch {
+      // Browser storage is optional; the current view remains usable without it.
+    }
+  }, [projectId, taskViewPreferences, workspace?.id]);
+
+  useEffect(() => {
+    const query = taskSearch.trim();
+    if (!selectedProjectPath || !query || projectView !== 'tasks') {
+      if (!query) setSearchTaskIds(null);
+      setTaskSearchLoading(false);
+      setTaskSearchError('');
+      return undefined;
+    }
+    const controller = new AbortController();
+    setTaskSearchLoading(true);
+    setTaskSearchError('');
+    apiRequest(`${selectedProjectPath}/tasks?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+      .then((result) => setSearchTaskIds(new Set(result.tasks.map((task) => task.id))))
+      .catch((requestError) => {
+        if (requestError.name === 'AbortError') return;
+        setSearchTaskIds(new Set());
+        setTaskSearchError(requestError.message || 'Project task search failed.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setTaskSearchLoading(false);
+      });
+    return () => controller.abort();
+  }, [projectView, selectedProjectPath, taskSearch]);
+
   async function refreshProject() {
     await loadProjectDetails(projectId);
     await loadProjects();
+  }
+
+  function updateTaskViewPreference(key, value) {
+    setTaskViewPreferences((current) => ({ ...current, projectId, [key]: value }));
+  }
+
+  function clearTaskFilters() {
+    setTaskSearch('');
+    setSearchTaskIds(null);
+    setTaskSearchError('');
+    setTaskFilters(defaultTaskFilters);
+    setCustomFieldFilters({});
+    setSavedFieldViewId('');
   }
 
   async function createProject(values) {
@@ -516,6 +707,101 @@ export default function ProjectWorkspace({ workspace }) {
             {projectView === 'backlog'
               ? <ProjectBacklog canWrite={canCreate} onChanged={refreshProject} project={project} tasks={tasks} workspace={workspace} />
               : <>
+            <div aria-label="Project task search and filters" className="grid gap-3 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400 sm:col-span-2">Search project tasks by title or key
+                  <input aria-label="Search project tasks by title or key" className={field} onChange={(event) => {
+                    setTaskSearch(event.target.value);
+                    setSearchTaskIds(event.target.value.trim() ? new Set() : null);
+                    setTaskSearchError('');
+                  }} placeholder="Search title or key…" value={taskSearch} />
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by status
+                  <select aria-label="Filter project tasks by status" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, status: event.target.value }))} value={taskFilters.status}>
+                    <option value="all">All statuses</option>
+                    {project.statuses.map((status) => <option key={status.id} value={status.id}>{status.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by assignee
+                  <select aria-label="Filter project tasks by assignee" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, assignee: event.target.value }))} value={taskFilters.assignee}>
+                    <option value="all">All assignees</option>
+                    <option value="__me">Me</option>
+                    <option value="__none">Unassigned</option>
+                    {members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by priority
+                  <select aria-label="Filter project tasks by priority" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, priority: event.target.value }))} value={taskFilters.priority}>
+                    <option value="all">All priorities</option>
+                    {['urgent', 'high', 'med', 'low', 'none'].map((priority) => <option key={priority} value={priority}>{priority === 'med' ? 'Medium' : priority[0].toUpperCase() + priority.slice(1)}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by label
+                  <select aria-label="Filter project tasks by label" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, label: event.target.value }))} value={taskFilters.label}>
+                    <option value="all">All labels</option>
+                    {project.labels.map((label) => <option key={label.id} value={label.id}>{label.name}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by due date
+                  <select aria-label="Filter project tasks by due date" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, due: event.target.value }))} value={taskFilters.due}>
+                    <option value="all">Any due date</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="today">Today</option>
+                    <option value="next-7">Next 7 days</option>
+                    <option value="none">No due date</option>
+                  </select>
+                </label>
+                <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Filter by sprint
+                  <select aria-label="Filter project tasks by sprint" className={field} onChange={(event) => setTaskFilters((current) => ({ ...current, sprint: event.target.value }))} value={taskFilters.sprint}>
+                    <option value="all">All sprints</option>
+                    <option value="__backlog">Backlog</option>
+                    {sprints.map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                  <input checked={taskFilters.hideDone} onChange={(event) => setTaskFilters((current) => ({ ...current, hideDone: event.target.checked }))} type="checkbox" />
+                  Hide done
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+                  <input checked={taskFilters.showSubtasks} onChange={(event) => setTaskFilters((current) => ({ ...current, showSubtasks: event.target.checked }))} type="checkbox" />
+                  Show subtasks
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 dark:border-[#343b47]">
+                <span className="text-sm text-slate-600 dark:text-slate-300" role="status">{activeTaskFilterCount} active filters · {filteredTasks.length} of {projectTaskRowCount} tasks</span>
+                <button className={button} disabled={!activeTaskFilterCount} onClick={clearTaskFilters} type="button">Clear filters</button>
+                {taskSearchLoading && <span className="text-sm text-slate-600 dark:text-slate-400" role="status">Searching project tasks…</span>}
+                {taskSearchError && <p className="basis-full text-sm text-red-700 dark:text-red-300" role="alert">{taskSearchError}</p>}
+              </div>
+            </div>
+            <div aria-label="Project task grouping and sorting" className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-3 dark:border-[#343b47]">
+              <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Group tasks by
+                <select aria-label="Group project tasks by" className={field} onChange={(event) => updateTaskViewPreference('groupBy', event.target.value)} value={taskViewPreferences.groupBy}>
+                  <option value="none">None</option>
+                  <option value="status">Status</option>
+                  <option value="assignee">Assignee</option>
+                  <option value="priority">Priority</option>
+                  <option value="label">Label</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort project tasks by
+                <select aria-label="Sort project tasks by" className={field} onChange={(event) => updateTaskViewPreference('sortBy', event.target.value)} value={taskViewPreferences.sortBy}>
+                  <option value="key">Key</option>
+                  <option value="title">Title</option>
+                  <option value="priority">Priority</option>
+                  <option value="due">Due</option>
+                  <option value="status">Status</option>
+                  <option value="created">Created</option>
+                  <option value="updated">Updated</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort direction
+                <select aria-label="Project task sort direction" className={field} onChange={(event) => updateTaskViewPreference('sortDirection', event.target.value)} value={taskViewPreferences.sortDirection}>
+                  <option value="asc">Ascending</option>
+                  <option value="desc">Descending</option>
+                </select>
+              </label>
+            </div>
             {customFields.length > 0 && (
               <div aria-label="Custom field view controls" className="grid gap-3 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]">
                 <div className="flex flex-wrap gap-3">
@@ -613,24 +899,27 @@ export default function ProjectWorkspace({ workspace }) {
             {tasks.length === 0
               ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400">{project.archivedAt ? 'This archived project has no tasks.' : 'No tasks yet. Add the first task above.'}</p>
               : filteredTasks.length === 0
-                ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400" role="status">No tasks match the selected custom field filters.</p>
+                ? <div className="grid gap-3 py-6 text-center text-sm text-slate-600 dark:text-slate-400" role="status">
+                  <p>{taskSearchLoading ? 'Searching project tasks…' : 'No tasks match the selected filters.'}</p>
+                  {activeTaskFilterCount > 0 && <button className={`${button} justify-self-center`} onClick={clearTaskFilters} type="button">Clear filters ({activeTaskFilterCount})</button>}
+                </div>
               : <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-600 dark:border-[#343b47] dark:text-slate-300"><th className="px-2 py-2">Key</th><th className="px-2 py-2">Task</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Labels</th>{customFields.map((item) => <th className="px-2 py-2" key={item.id}>{item.name}</th>)}<th className="px-2 py-2">Details</th></tr></thead>
                   {taskGroups.map((group) => (
                     <tbody key={group.value || 'all'}>
-                      {groupField && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-2 py-2 text-left" colSpan={5 + customFields.length}>{groupField.name}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
+                      {(groupBy !== 'none' || groupField) && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-2 py-2 text-left" colSpan={5 + customFields.length}>{groupLabel}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
                       {group.tasks.map((task) => (
-                        <tr className="border-b border-slate-100 last:border-0 dark:border-[#242a33]" key={task.id}>
+                        <tr className={`border-b border-slate-100 last:border-0 dark:border-[#242a33] ${task.isSubtask ? 'bg-slate-50 dark:bg-[#181c22]' : ''}`} key={task.id}>
                           <td className="px-2 py-3 font-mono text-xs">{task.number}</td>
-                          <td className="px-2 py-3">{task.title}</td>
+                          <td className="px-2 py-3">{task.isSubtask && <span aria-hidden="true" className="mr-1 text-slate-500">↳</span>}{task.title}</td>
                           <td className="px-2 py-3">{task.statusName || task.status}</td>
                           <td className="px-2 py-3">{task.labels.map((label) => label.name).join(', ') || '—'}</td>
                           {customFields.map((item) => <td className="px-2 py-3" key={item.id}>{formatFieldValue(item, task.customFieldValues?.[item.id])}</td>)}
                           <td className="px-2 py-3">
-                            <button aria-pressed={relationsTaskId === task.id} className={button} onClick={() => setRelationsTaskId((current) => current === task.id ? '' : task.id)} type="button">
+                            {!task.isSubtask && <button aria-pressed={relationsTaskId === task.id} className={button} onClick={() => setRelationsTaskId((current) => current === task.id ? '' : task.id)} type="button">
                               {relationsTaskId === task.id ? 'Hide details' : 'Relations and subtasks'}
-                            </button>
+                            </button>}
                           </td>
                         </tr>
                       ))}

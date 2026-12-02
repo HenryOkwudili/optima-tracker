@@ -1918,11 +1918,16 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
     requireWorkspaceRole(...ALL_ROLES),
     loadProject,
     async (req, res) => {
+      const searchQuery = req.query.q === undefined ? '' : req.query.q;
+      if (typeof searchQuery !== 'string' || searchQuery.length > 200) {
+        return res.status(400).json({ error: 'Search query must be 200 characters or fewer.' });
+      }
       const { rows } = await pool.query(
-        `SELECT d.id,d.project_number,d.data,d.project_status_id,
+        `SELECT d.id,d.project_number,d.data,d.project_status_id,d.created_at,d.updated_at,
                 s.name AS status_name,s.category AS status_category,
                 sa.sprint_id,sa.story_points,
                 COALESCE(cf.field_values,'{}'::jsonb) AS custom_field_values,
+                COALESCE(subtask_data.items,'[]'::jsonb) AS subtasks,
                 COALESCE(
                   json_agg(json_build_object('id',l.id,'name',l.name,'colour',l.colour))
                     FILTER (WHERE l.id IS NOT NULL),
@@ -1939,18 +1944,37 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
              ON f.id=v.field_id AND f.workspace_id=v.workspace_id AND f.project_id=v.project_id
            WHERE v.task_id=d.id AND v.workspace_id=d.workspace_id AND v.project_id=$1
          ) cf ON true
+         LEFT JOIN LATERAL (
+           SELECT jsonb_agg(jsonb_build_object(
+             'id',sub.id,'title',sub.data->>'title','status',sub.data->>'status',
+             'assigneeId',sub.data->>'assigneeId','owner',sub.data->>'owner',
+             'createdAt',sub.created_at,'updatedAt',sub.updated_at
+           ) ORDER BY sub.created_at,sub.id) AS items
+           FROM docs sub
+           WHERE sub.coll='subtasks' AND sub.workspace_id=d.workspace_id
+             AND sub.project_id=d.project_id AND sub.data->>'parent'=d.id
+             AND sub.deleted_at IS NULL
+         ) subtask_data ON true
          LEFT JOIN project_task_labels tl ON tl.task_id=d.id AND tl.project_id=$1
          LEFT JOIN project_labels l ON l.id=tl.label_id
          WHERE d.coll='tasks' AND d.project_id=$1::text AND d.deleted_at IS NULL
+           AND (
+             $2::text = '' OR position(
+               lower($2::text) IN lower(concat_ws(
+                 ' ',d.data->>'title',d.data->>'number',concat($3::text,'-',d.project_number::text)
+               ))
+             ) > 0
+           )
          GROUP BY d.id,d.project_number,d.data,d.project_status_id,s.name,s.category,
-           sa.sprint_id,sa.story_points,cf.field_values
+           d.created_at,d.updated_at,sa.sprint_id,sa.story_points,cf.field_values,subtask_data.items
          ORDER BY d.project_number`,
-        [req.project.id],
+        [req.project.id, searchQuery.trim(), req.project.key],
       );
       res.json({
         tasks: rows.map((row) => ({
+          ...row.data,
           id: row.id,
-          number: row.data.number,
+          number: row.data.number || `${req.project.key}-${row.project_number}`,
           statusId: row.project_status_id,
           statusName: row.status_name,
           statusCategory: row.status_category,
@@ -1958,7 +1982,9 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           storyPoints: row.story_points,
           customFieldValues: row.custom_field_values,
           labels: row.labels,
-          ...row.data,
+          subtasks: row.subtasks,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
         })),
       });
     },

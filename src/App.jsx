@@ -424,7 +424,7 @@ export default function App() {
       <div className="hidden h-screen lg:sticky lg:top-0 lg:block">{renderSidebar(collapsed, () => setCollapsed((value) => !value))}</div>
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
-        {page === 'projects' ? <ProjectWorkspace workspace={authWorkspace} />
+        {page === 'projects' ? <ProjectWorkspace userId={authUser.id} workspace={authWorkspace} />
           : page === 'my-tasks' ? <MyTasksPage />
             : page === 'inbox' ? <InboxPage />
               : <>

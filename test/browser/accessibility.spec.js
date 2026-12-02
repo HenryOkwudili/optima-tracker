@@ -14,6 +14,16 @@ const fixtureDay = [
   String(overdueDate.getDate()).padStart(2, '0'),
 ].join('-');
 
+function localDay(offset = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
 const taskFixture = {
   id: 'browser-task-1',
   data: {
@@ -144,11 +154,14 @@ async function mockProjectApi(page, {
   customFieldWriteStatus = 201,
   sprintListStatus = 200,
   sprintListDelay = 0,
+  initialTasks = [],
+  initialSprints = [],
+  taskSearchStatus = 200,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
-  const tasks = [];
-  const sprints = [];
+  const tasks = structuredClone(initialTasks);
+  const sprints = structuredClone(initialSprints);
   const customFields = project?.customFields || [];
   const fieldViews = [];
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
@@ -341,7 +354,14 @@ async function mockProjectApi(page, {
       tasks.length = 0;
       return send(200, { ok: true });
     }
-    if (requestPath === `${projectRoot}/tasks` && method === 'GET') return send(200, { tasks });
+    if (requestPath === `${projectRoot}/tasks` && method === 'GET') {
+      const query = url.searchParams.get('q');
+      if (query && taskSearchStatus !== 200) return send(taskSearchStatus, { error: 'You do not have permission to search project tasks.' });
+      const matchingTasks = query
+        ? tasks.filter((task) => `${task.number || ''} ${task.title || ''}`.toLowerCase().includes(query.toLowerCase()))
+        : tasks;
+      return send(200, { tasks: matchingTasks });
+    }
     if (requestPath === `${projectRoot}/tasks` && method === 'POST') {
       const input = route.request().postDataJSON();
       const created = {
@@ -845,6 +865,127 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('cell', { name: 'Close release' })).toHaveCount(0);
     await page.getByLabel('Group by custom field').selectOption('field-1');
     await expect(page.getByText('Release stage: Open (1)')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project task search, filters, grouping, and saved sort choices work in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const project = projectFixture();
+    project.labels = [{ id: 'label-release', name: 'Release', colour: '#86BC25' }];
+    const initialTasks = [
+      {
+        id: 'task-1', number: 'OPS-1', title: 'Prepare release', statusId: 'status-todo',
+        status: 'todo', statusName: 'To do', statusCategory: 'todo',
+        assigneeId: 'user-1', owner: 'Alex', priority: 'high', day: fixtureDay, due: '',
+        sprintId: 'sprint-1', labels: project.labels, subtasks: [
+          { id: 'subtask-1', title: 'Draft release checklist', status: 'todo', assigneeId: 'user-1' },
+        ], createdAt: '2026-03-01T10:00:00.000Z', updatedAt: '2026-03-02T10:00:00.000Z',
+      },
+      {
+        id: 'task-2', number: 'OPS-2', title: 'Ship release', statusId: 'status-done',
+        status: 'done', statusName: 'Done', statusCategory: 'done',
+        assigneeId: null, owner: '', priority: 'low', day: localDay(), due: '',
+        sprintId: null, labels: [], subtasks: [], createdAt: '2026-03-03T10:00:00.000Z', updatedAt: '2026-03-04T10:00:00.000Z',
+      },
+      {
+        id: 'task-3', number: 'OPS-3', title: 'Review follow-up', statusId: 'status-active',
+        status: 'doing', statusName: 'In progress', statusCategory: 'active',
+        assigneeId: 'user-1', owner: 'Alex', priority: 'med', day: localDay(2), due: '',
+        sprintId: null, labels: [], subtasks: [], createdAt: '2026-03-05T10:00:00.000Z', updatedAt: '2026-03-06T10:00:00.000Z',
+      },
+      {
+        id: 'task-4', number: 'OPS-4', title: 'Plan next work', statusId: 'status-todo',
+        status: 'todo', statusName: 'To do', statusCategory: 'todo',
+        assigneeId: null, owner: '', priority: 'none', labels: [], subtasks: [],
+        createdAt: '2026-03-07T10:00:00.000Z', updatedAt: '2026-03-08T10:00:00.000Z',
+      },
+    ];
+    await mockProjectApi(page, {
+      projects: [project],
+      initialTasks,
+      initialSprints: [{ id: 'sprint-1', name: 'Release sprint', state: 'planned' }],
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+
+    const searchResponse = page.waitForResponse((response) => response.url().includes('/tasks?q=OPS-1'));
+    await page.getByLabel('Search project tasks by title or key').fill('OPS-1');
+    await searchResponse;
+    await expect(page.getByRole('cell', { name: 'Prepare release' })).toBeVisible();
+    await page.getByLabel('Filter project tasks by status').selectOption('status-todo');
+    await page.getByLabel('Filter project tasks by assignee').selectOption('__me');
+    await page.getByLabel('Filter project tasks by priority').selectOption('high');
+    await page.getByLabel('Filter project tasks by label').selectOption('label-release');
+    await page.getByLabel('Filter project tasks by due date').selectOption('overdue');
+    await page.getByLabel('Filter project tasks by sprint').selectOption('sprint-1');
+    await page.getByLabel('Hide done').check();
+    await page.getByLabel('Show subtasks').check();
+    await expect(page.getByRole('cell', { name: 'Draft release checklist' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'active filters' })).toContainText('9 active filters');
+    await page.getByLabel('Group project tasks by').selectOption('label');
+    await expect(page.getByText('Label: Release (2)')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await page.getByLabel('Filter project tasks by assignee').selectOption('__none');
+    await expect(page.getByRole('cell', { name: 'Ship release' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Plan next work' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Prepare release' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+    await page.getByLabel('Filter project tasks by due date').selectOption('today');
+    await expect(page.getByRole('cell', { name: 'Ship release' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Prepare release' })).toHaveCount(0);
+    await page.getByLabel('Filter project tasks by due date').selectOption('next-7');
+    await expect(page.getByRole('cell', { name: 'Review follow-up' })).toBeVisible();
+    await page.getByLabel('Filter project tasks by due date').selectOption('none');
+    await expect(page.getByRole('cell', { name: 'Plan next work' })).toBeVisible();
+    await page.getByLabel('Filter project tasks by due date').selectOption('all');
+
+    await page.getByLabel('Group project tasks by').selectOption('status');
+    await expect(page.getByText('Status: To do (2)')).toBeVisible();
+    await page.getByLabel('Group project tasks by').selectOption('assignee');
+    await expect(page.getByText('Assignee: Unassigned (2)')).toBeVisible();
+    await page.getByLabel('Group project tasks by').selectOption('priority');
+    await expect(page.getByText('Priority: high (1)')).toBeVisible();
+    await page.getByLabel('Group project tasks by').selectOption('label');
+    await expect(page.getByText('Label: Release (1)')).toBeVisible();
+    await page.getByLabel('Group project tasks by').selectOption('none');
+    await page.getByLabel('Sort project tasks by').selectOption('title');
+    await expect.poll(() => page.locator('tbody tr td:nth-child(2)').allTextContents()).toEqual([
+      'Plan next work',
+      'Prepare release',
+      'Review follow-up',
+      'Ship release',
+    ]);
+    await page.getByLabel('Sort project tasks by').selectOption('updated');
+    await page.getByLabel('Project task sort direction').selectOption('desc');
+    await expect.poll(() => page.locator('tbody tr td:nth-child(2)').allTextContents()).toEqual([
+      'Plan next work',
+      'Review follow-up',
+      'Ship release',
+      'Prepare release',
+    ]);
+    await page.getByLabel('Group project tasks by').selectOption('status');
+    await expectNoSeriousAxeViolations(page);
+    await page.reload();
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByLabel('Group project tasks by')).toHaveValue('status');
+    await expect(page.getByLabel('Sort project tasks by')).toHaveValue('updated');
+    await expect(page.getByLabel('Project task sort direction')).toHaveValue('desc');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project task search shows a permission error in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], taskSearchStatus: 403 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await page.getByLabel('Search project tasks by title or key').fill('OPS-3');
+    await expect(page.getByRole('alert')).toContainText('You do not have permission to search project tasks.');
     await expectNoSeriousAxeViolations(page);
   });
 }
