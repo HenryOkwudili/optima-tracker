@@ -65,7 +65,7 @@ Exit gate: public API, automation, webhook retry and Slack/GitHub/iCal provider 
 
 ## Phase 6 — Security, administration, docs, AI and mobile
 
-Build AUT-10..14, ADM-01..06, DOC-01..04, AI-01..05 and MOB-01..05.
+Complete AUT Must FR-AUT-01..09 before proceeding to Should/Could auth work. AUT Must is now implemented with FR-AUT-02 and FR-AUT-08 recorded Partial; ADM-01..06, DOC-01..04, AI-01..05 and MOB-01..05 remain in the broader phase plan.
 AI remains administrator-controlled and off by default. PWA precedes native clients.
 
 Exit gate: 2FA/SSO/SCIM or explicitly deferred items, docs/forms, PWA and AI feature tests pass.

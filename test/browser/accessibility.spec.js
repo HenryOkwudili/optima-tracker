@@ -183,6 +183,7 @@ async function mockProjectApi(page, {
   integrationFailures = 0,
   automationFailures = 0,
   auditFailures = 0,
+  passwordChangeFailures = 0,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
@@ -207,9 +208,11 @@ async function mockProjectApi(page, {
     created_at: '2026-03-10T12:00:00.000Z',
   }];
   const auditRequests = [];
+  const passwordChanges = [];
   let remainingIntegrationFailures = integrationFailures;
   let remainingAutomationFailures = automationFailures;
   let remainingAuditFailures = auditFailures;
+  let remainingPasswordChangeFailures = passwordChangeFailures;
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -226,6 +229,14 @@ async function mockProjectApi(page, {
     if (requestPath === '/api/auth/status') return send(200, { setupRequired: false });
     if (requestPath === '/api/auth/me') {
       return send(200, { user: { id: 'user-1', email: 'alex@example.com', displayName: 'Alex' } });
+    }
+    if (requestPath === '/api/auth/password/change' && method === 'POST') {
+      passwordChanges.push(route.request().postDataJSON());
+      if (remainingPasswordChangeFailures > 0) {
+        remainingPasswordChangeFailures -= 1;
+        return send(401, { error: 'The current password is incorrect.' });
+      }
+      return send(200, { ok: true });
     }
     if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
     if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
@@ -565,7 +576,7 @@ async function mockProjectApi(page, {
 
     return send(200, {});
   });
-  return { tasks, sprints, createdTokens, auditRequests };
+  return { tasks, sprints, createdTokens, auditRequests, passwordChanges };
 }
 
 async function setTheme(page, theme) {
@@ -1587,6 +1598,32 @@ for (const theme of ['light', 'dark']) {
     await expect(auditLog.getByRole('alert')).toContainText('The audit log is unavailable.');
     await auditLog.getByRole('button', { name: 'Retry' }).click();
     await expect(auditLog.getByText('Alex', { exact: true })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`password changes show errors and success states in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { passwordChanges } = await mockProjectApi(page, {
+      projects: [projectFixture()],
+      passwordChangeFailures: 1,
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+
+    const security = page.getByRole('region', { name: 'Account security' });
+    await security.getByLabel('Current password').fill('incorrect-current-password');
+    await security.getByLabel('New password').fill('N!ghtly-River-824!');
+    await security.getByRole('button', { name: 'Change password' }).click();
+    await expect(security.getByRole('alert')).toContainText('The current password is incorrect.');
+    await expectNoSeriousAxeViolations(page);
+
+    await security.getByLabel('Current password').fill('correct-current-password');
+    await security.getByRole('button', { name: 'Change password' }).click();
+    await expect(security.getByRole('status')).toContainText('Other active sessions were signed out.');
+    expect(passwordChanges).toHaveLength(2);
     await expectNoSeriousAxeViolations(page);
   });
 }

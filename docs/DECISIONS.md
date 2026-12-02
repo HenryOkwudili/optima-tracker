@@ -30,9 +30,9 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 42 named `node:test` cases exist (39 real-PostgreSQL integration cases, one public API case, one Vite proxy case, and one component regression case); the original baseline's 12 named tests are retained.
-- Browser tests: 78 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, home/custom reports, task and attachment workflows, subtasks/relations, custom fields, collaboration, notifications and password-reset flows; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
-- Accessibility: axe-core runs 94 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, custom-field controls, home/custom dashboards, task attachments, task panel/activity feed, notifications, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 50 named `node:test` cases exist (47 PostgreSQL-backed cases, one legacy API case, one Vite proxy case, and one component regression case); the original baseline's 12 named tests are retained.
+- Browser tests: 102 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, home/custom reports, task and attachment workflows, subtasks/relations, custom fields, collaboration, notifications, password reset/change and account security; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 126 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, custom-field controls, home/custom dashboards, task attachments, task panel/activity feed, notifications, project task relations, project list/detail, audit log and password-change screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
@@ -61,6 +61,10 @@ Automation rules are project-scoped, editable by Admins/Owners, and limited to 5
 ## ADM Must module
 
 The shared append-only `audit_log` remains the system of record. Request IP and success/failure outcome are captured for new events; authentication, role changes, project imports/exports, token lifecycle and audit exports are logged. Admins/Owners can filter by actor/action/target/date, browse 200-row pages and export all matching records as CSV. Entries are retained indefinitely rather than purged; this exceeds the BRD's 12-month minimum without weakening append-only semantics.
+
+## AUT Must module
+
+The original code already had first-account setup, cookie authentication/logout, scrypt password verification, password-reset email/UI, hashed session tokens and Origin checks for cookie writes. New work adds dummy-hash verification for unknown users, measured login-failure timing, sliding session renewal, reset request throttling and one-time token consumption, session invalidation on reset, password-change API/UI, and Origin enforcement for unauthenticated writes. The prior 12 baseline tests remain intact. FR-AUT-02 is Partial because invitation-only signup is absent; FR-AUT-08 is Partial because throttles are process-local; Should/Could profile, 2FA, SSO and session-management requirements remain unimplemented.
 
 ## PRJ Must module (2 December 2026)
 

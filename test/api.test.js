@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
 const { createEmailService } = require('../server/services/email');
+const { hashPassword } = require('../server/services/security');
 const { decryptSecret, processNextWebhook } = require('../server/services/webhooks');
 const { localDate } = require('../server/domain/dates');
 const {
@@ -525,6 +526,34 @@ test('first-account setup creates owner and workspace with a secure session', as
     body: JSON.stringify({ name: 'Second workspace' }),
   });
   assert.equal(create.status, 201);
+  const secondSetup = await fetch(base + '/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'second-owner@example.com',
+      displayName: 'Second Owner',
+      workspaceName: 'Second workspace',
+      password: 'S!cond-River-8242!',
+    }),
+  });
+  assert.equal(secondSetup.status, 409);
+
+  const foreignOriginSetup = await fetch(base + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://untrusted.example' },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'N!ghtly-River-824!' }),
+  });
+  assert.equal(foreignOriginSetup.status, 403);
+  const foreignOriginWorkspace = await fetch(base + '/api/workspaces', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: cookie.split(';')[0],
+      Origin: 'https://untrusted.example',
+    },
+    body: JSON.stringify({ name: 'Rejected foreign-origin workspace' }),
+  });
+  assert.equal(foreignOriginWorkspace.status, 403);
 
   const logout = await fetch(base + '/api/auth/logout', {
     method: 'POST',
@@ -627,6 +656,16 @@ test('first-account setup creates owner and workspace with a secure session', as
     body: JSON.stringify({ token: resetToken, password: 'R!ver-Moon-9042!' }),
   });
   assert.equal(reset.status, 200);
+  const reusedReset = await fetch(base + '/api/auth/password-reset/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: resetToken, password: 'A!nother-Password-9042!' }),
+  });
+  assert.equal(reusedReset.status, 400);
+  const revokedBeforeReset = await fetch(base + '/api/auth/me', {
+    headers: { Cookie: loginCookie.split(';')[0] },
+  });
+  assert.equal(revokedBeforeReset.status, 401);
   const refreshedLogin = await fetch(base + '/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:' + server.address().port },
@@ -648,6 +687,132 @@ test('first-account setup creates owner and workspace with a secure session', as
   assert.equal(weak.status, 400);
 });
 
+  test('password change renews active sessions and signs out other devices', async () => {
+    const email = `account-security-${crypto.randomBytes(4).toString('hex')}@example.test`;
+    const inserted = await pool.query(
+      'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+      [email, 'Account Security', hashPassword('Current!Password-9082')],
+    );
+    const userId = inserted.rows[0].id;
+    const currentCookie = await createSessionCookie(userId);
+    const otherCookie = await createSessionCookie(userId);
+
+    const currentResponse = await api('GET', '/api/auth/me', { headers: { Cookie: currentCookie } });
+    assert.equal(currentResponse.status, 200);
+    assert.match(currentResponse.headers.get('set-cookie') || '', /Expires=/);
+    const renewed = await pool.query(
+      "SELECT expires_at > now()+interval '29 days' AS renewed FROM sessions WHERE token_hash=$1",
+      [crypto.createHash('sha256').update(currentCookie.slice('session='.length)).digest('hex')],
+    );
+    assert.equal(renewed.rows[0].renewed, true);
+
+    const wrongPassword = await api('POST', '/api/auth/password/change', {
+      body: { currentPassword: 'wrong-current-password', newPassword: 'Next!Password-9082' },
+      headers: { Cookie: currentCookie, Origin: new URL(base).origin },
+    });
+    assert.equal(wrongPassword.status, 401);
+    assert.equal((await api('GET', '/api/auth/me', { headers: { Cookie: otherCookie } })).status, 200);
+
+    const changed = await api('POST', '/api/auth/password/change', {
+      body: { currentPassword: 'Current!Password-9082', newPassword: 'Next!Password-9082' },
+      headers: { Cookie: currentCookie, Origin: new URL(base).origin },
+    });
+    assert.equal(changed.status, 200);
+    assert.equal((await api('GET', '/api/auth/me', { headers: { Cookie: currentCookie } })).status, 200);
+    assert.equal((await api('GET', '/api/auth/me', { headers: { Cookie: otherCookie } })).status, 401);
+    const audit = await pool.query(
+      `SELECT action FROM audit_log
+       WHERE actor_id=$1 AND workspace_id IS NULL
+         AND action IN ('password_change','session_revoked')`,
+      [userId],
+    );
+    assert.deepEqual(new Set(audit.rows.map((row) => row.action)), new Set(['password_change', 'session_revoked']));
+  });
+
+  test('login failures return identical errors with comparable verification time', async () => {
+    const email = `timing-${crypto.randomBytes(4).toString('hex')}@example.test`;
+    await pool.query(
+      'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3)',
+      [email, 'Timing Test', hashPassword('Known!Password-9082')],
+    );
+    const origin = new URL(base).origin;
+    const durations = { known: [], unknown: [] };
+    for (let attempt = 0; attempt < 4; attempt++) {
+      for (const [kind, loginEmail] of [['known', email], ['unknown', `missing-${attempt}@example.test`]]) {
+        const start = process.hrtime.bigint();
+        const response = await fetch(`${base}/api/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: origin,
+            'X-Forwarded-For': '198.51.100.41',
+          },
+          body: JSON.stringify({ email: loginEmail, password: 'Wrong!Password-9082' }),
+        });
+        durations[kind].push(Number(process.hrtime.bigint() - start) / 1e6);
+        assert.equal(response.status, 401);
+        assert.deepEqual(await response.json(), { error: 'Email or password is incorrect.' });
+      }
+    }
+    const median = (values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const knownMedian = median(durations.known);
+    const unknownMedian = median(durations.unknown);
+    assert.ok(Math.max(knownMedian, unknownMedian) <= Math.min(knownMedian, unknownMedian) * 2 + 30);
+  });
+
+  test('sign-in, setup, and reset endpoints rate-limit by client address', async () => {
+    const origin = new URL(base).origin;
+    const address = '198.51.100.73';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await api('POST', '/api/auth/password-reset/request', {
+        body: { email: '' },
+        headers: { 'X-Forwarded-For': address },
+        anonymous: true,
+      });
+      assert.equal(response.status, 200);
+    }
+    const resetLimited = await api('POST', '/api/auth/password-reset/request', {
+      body: { email: '' },
+      headers: { 'X-Forwarded-For': address },
+      anonymous: true,
+    });
+    assert.equal(resetLimited.status, 429);
+    assert.equal(resetLimited.headers.get('retry-after'), '900');
+
+    const setupAddress = '198.51.100.74';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const response = await api('POST', '/api/auth/setup', {
+        body: {},
+        headers: { 'X-Forwarded-For': setupAddress },
+        anonymous: true,
+      });
+      assert.equal(response.status, 400);
+    }
+    const setupLimited = await api('POST', '/api/auth/setup', {
+      body: {},
+      headers: { 'X-Forwarded-For': setupAddress },
+      anonymous: true,
+    });
+    assert.equal(setupLimited.status, 429);
+    assert.equal(setupLimited.headers.get('retry-after'), '3600');
+
+    const loginAddress = '198.51.100.75';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await api('POST', '/api/auth/login', {
+        body: { email: `missing-${attempt}@example.test`, password: 'Wrong!Password-9082' },
+        headers: { 'X-Forwarded-For': loginAddress },
+        anonymous: true,
+      });
+      assert.equal(response.status, 401);
+    }
+    const loginLimited = await api('POST', '/api/auth/login', {
+      body: { email: 'missing@example.test', password: 'Wrong!Password-9082' },
+      headers: { 'X-Forwarded-For': loginAddress },
+      anonymous: true,
+    });
+    assert.equal(loginLimited.status, 429);
+    assert.equal(loginLimited.headers.get('retry-after'), '900');
+  });
 test('password reset requests send tokenized mail when configured and preserve generic responses', async () => {
   const known = await api('POST', '/api/auth/password-reset/request', {
     body: { email: 'owner@example.com' },

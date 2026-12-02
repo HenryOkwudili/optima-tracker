@@ -1,5 +1,5 @@
 'use strict';
-const { parseCookies, hashSecret } = require('../services/security');
+const { parseCookies, hashSecret, setSessionCookie } = require('../services/security');
 function createSessionMiddleware(pool) {
   return async function loadSession(req,res,next) {
     const bearer=/^Bearer\s+(.+)$/i.exec(req.headers.authorization||'');
@@ -35,24 +35,49 @@ function createSessionMiddleware(pool) {
       return next();
     }
     const cookie=parseCookies(req).session; if(!cookie)return next();
-    try { const {rows}=await pool.query('SELECT s.id,s.expires_at,s.last_seen_at,u.id AS user_id,u.email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()',[hashSecret(cookie)]); if(rows.length){req.user={id:rows[0].user_id,email:rows[0].email,displayName:rows[0].display_name};req.sessionId=rows[0].id;req.authMethod='cookie';} } catch(error) { /* Legacy mode remains available before foundation migrations. */ }
+    try {
+      const {rows}=await pool.query(
+        'SELECT s.id,s.expires_at,s.last_seen_at,u.id AS user_id,u.email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()',
+        [hashSecret(cookie)],
+      );
+      if(rows.length){
+        const session=rows[0];
+        const halfLifeMs=15*24*60*60*1000;
+        if(session.expires_at.getTime()-Date.now()<=halfLifeMs){
+          const renewed=await pool.query(
+            `UPDATE sessions
+             SET expires_at=now()+interval '30 days',last_seen_at=now()
+             WHERE id=$1 AND revoked_at IS NULL
+               AND expires_at<=now()+interval '15 days'
+             RETURNING expires_at`,
+            [session.id],
+          );
+          if(renewed.rowCount)setSessionCookie(res,cookie,renewed.rows[0].expires_at);
+        }
+        req.user={id:session.user_id,email:session.email,displayName:session.display_name};
+        req.sessionId=session.id;
+        req.authMethod='cookie';
+      }
+    } catch(error) { /* Legacy mode remains available before foundation migrations. */ }
     next();
   };
 }
 function cookieWriteAllowed(req,res,next){
-  if(req.authMethod==='token'||req.authMethod!=='cookie')return next();
+  if(req.authMethod==='token')return next();
   const origin=req.get('origin');
   if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'){
-    const multipartUpload=req.method==='POST'&&(
-      /^\/api\/tasks\/[^/]+\/attachments$/.test(req.path)
-      || /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/imports(?:\/(?:preview|dry-run))?$/.test(req.path)
-    );
-    const contentType=req.headers['content-type']||'';
-    const acceptedType=multipartUpload
-      ? /^multipart\/form-data;\s*boundary=/i.test(contentType)
-      : /^application\/json(?:;|$)/i.test(contentType);
-    if(!acceptedType)return res.status(415).json({error:multipartUpload?'Multipart form data required.':'JSON required.'});
-    if(multipartUpload&&!origin)return res.status(403).json({error:'Request origin is not allowed.'});
+    if(req.authMethod==='cookie'){
+      const multipartUpload=req.method==='POST'&&(
+        /^\/api\/tasks\/[^/]+\/attachments$/.test(req.path)
+        || /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/imports(?:\/(?:preview|dry-run))?$/.test(req.path)
+      );
+      const contentType=req.headers['content-type']||'';
+      const acceptedType=multipartUpload
+        ? /^multipart\/form-data;\s*boundary=/i.test(contentType)
+        : /^application\/json(?:;|$)/i.test(contentType);
+      if(!acceptedType)return res.status(415).json({error:multipartUpload?'Multipart form data required.':'JSON required.'});
+      if(multipartUpload&&!origin)return res.status(403).json({error:'Request origin is not allowed.'});
+    }
     if(origin){const host=req.get('host');let originHost='';try{originHost=new URL(origin).host;}catch(_){return res.status(403).json({error:'Request origin is not allowed.'});}if(originHost!==host)return res.status(403).json({error:'Request origin is not allowed.'});}
   }
   next();

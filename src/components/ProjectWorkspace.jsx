@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
 import { isFinished, shiftDate, toDateInput } from '../utils.js';
+import AccountSecurity from './AccountSecurity.jsx';
 import ProjectBacklog from './ProjectBacklog.jsx';
 import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
 import ProjectImportExport from './ProjectImportExport.jsx';
@@ -740,6 +741,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
           <WorkspaceIntegrations project={project} workspace={workspace} />
           <WorkspaceAutomations project={project} tasks={tasks} workspace={workspace} />
           <WorkspaceAuditLog canAdmin={canAdmin} workspace={workspace} />
+          <AccountSecurity />
 
           <section aria-labelledby="project-tasks-title" className={`grid gap-4 ${panel}`}>
             {taskRefreshError && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" role="alert">{taskRefreshError} <button className="underline" onClick={() => loadProjectDetails(projectId)} type="button">Retry</button></p>}

@@ -1,21 +1,21 @@
 # Gap Analysis
 
-Recomputed after ADM Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 51 Done, 65 Partial, 112 Missing, 0 Divergent.
+Recomputed after AUT Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
+Current ACTUAL totals across 228 requirement rows: 56 Done, 61 Partial, 111 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
 | ID | BRD status | ACTUAL status | Code evidence and gap | Test evidence |
 |---|---|---|---|---|
-| FR-AUT-01 | Built | Partial | Auth routes use scrypt, but credential timing and abuse controls lack acceptance tests. | server/routes/auth.js; no auth-specific assertions |
+| FR-AUT-01 | Built | Done | Known and unknown accounts receive the same login failure; unknown accounts use a dummy scrypt hash, and measured median verification times are comparable. | `login failures return identical errors with comparable verification time` |
 | FR-AUT-02 | Built | Partial | One-time setup creates owner/workspace; invitation-only account creation is absent. | /api/auth/setup; no invitation routes |
-| FR-AUT-03 | Built | Partial | Random hashed session token and logout exist; sliding renewal/expiry assertions absent. | sessions migration and auth handlers |
-| FR-AUT-04 | Built | Partial | SMTP reset email, generic request response, reset UI and session revocation exist; reset rate limits and once-only submission tests are absent. | `password reset requests send tokenized mail when configured and preserve generic responses`; `password reset request gives a generic confirmation and reset link returns to sign in` |
+| FR-AUT-03 | Built | Done | Random session tokens are stored as hashes, sessions renew to 30 days when near expiry, and logout/revocation invalidate sessions. | `password change renews active sessions and signs out other devices`; `first-account setup creates owner and workspace with a secure session` |
+| FR-AUT-04 | Built | Done | Reset responses are generic, reset tokens are time-limited and single-use, session revocation is enforced, and reset requests are throttled. | `password reset requests send tokenized mail when configured and preserve generic responses`; `password reset request gives a generic confirmation and reset link returns to sign in`; `sign-in, setup, and reset endpoints rate-limit by client address` |
 | FR-AUT-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUT-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-06 | Built | Done | Password changes require the current password, update the credential, renew the current session, and revoke other active sessions. | `password change renews active sessions and signs out other devices`; `password changes show errors and success states` (light/dark) |
 | FR-AUT-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUT-08 | Built | Partial | In-memory sign-in and setup throttles exist; reset limits and persistence are missing. | server/routes/auth.js signInAttempts/registrationAttempts |
-| FR-AUT-09 | Built | Partial | Cookie writes with an Origin are checked; missing-Origin policy is permissive and no origin test exists. | cookieWriteAllowed middleware |
+| FR-AUT-08 | Built | Partial | Sign-in, setup and reset limits return 429 per client address; counters are process-local and are not shared across multiple server instances. | `sign-in, setup, and reset endpoints rate-limit by client address` |
+| FR-AUT-09 | Built | Done | Cookie-authenticated writes with a foreign Origin return 403; token-authenticated public API calls use bearer authentication instead of ambient cookies. | `first-account setup creates owner and workspace with a secure session`; `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` |
 | FR-AUT-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |

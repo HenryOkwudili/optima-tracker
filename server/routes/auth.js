@@ -5,7 +5,8 @@ const {ensureWorkspaceDefaults}=require('../services/workspace-defaults');
 const { write } = require('../db/write');
 const { recordAuditEvent } = require('../services/foundation');
 module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
- const signInAttempts=new Map(),registrationAttempts=new Map();
+ const signInAttempts=new Map(),registrationAttempts=new Map(),resetAttempts=new Map();
+ const dummyPasswordHash=hashPassword(crypto.randomBytes(32).toString('hex'));
  function clientAddress(req){return req.ip||null;}
  async function recordAuthenticationEvent(client, req, {
   userId = null, email = '', displayName = '', action, result = 'success', detail = {},
@@ -139,7 +140,8 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
       [email],
     );
     const user = result.rows[0];
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    const passwordMatches = verifyPassword(password, user?.password_hash || dummyPasswordHash);
+    if (!user || !passwordMatches) {
       try {
         await write(pool, (client) => recordAuthenticationEvent(client, req, {
           userId: user?.id || null,
@@ -178,6 +180,10 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
   });
 
   app.post('/api/auth/password-reset/request', async (req, res) => {
+    if (rateLimited(resetAttempts, clientAddress(req), 10, 15 * 60 * 1000)) {
+      res.set('Retry-After', '900');
+      return res.status(429).json({ error: 'Too many password reset requests.' });
+    }
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const generic = { ok: true, message: 'If an account exists, reset instructions have been sent.' };
     if (!email) return res.json(generic);
@@ -236,27 +242,34 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('UPDATE password_resets SET used_at=now() WHERE id=$1 AND used_at IS NULL', [reset.rows[0].id]);
+      const consumed = await client.query(
+        'UPDATE password_resets SET used_at=now() WHERE id=$1 AND used_at IS NULL AND expires_at>now() RETURNING user_id',
+        [reset.rows[0].id],
+      );
+      if (!consumed.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'The reset link is invalid or has expired.' });
+      }
       await client.query('UPDATE users SET password_hash=$1,updated_at=now() WHERE id=$2', [
         hashPassword(password),
-        reset.rows[0].user_id,
+        consumed.rows[0].user_id,
       ]);
       await client.query(
         'UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
-        [reset.rows[0].user_id],
+        [consumed.rows[0].user_id],
       );
       await recordAuthenticationEvent(client, req, {
-        userId: reset.rows[0].user_id,
+        userId: consumed.rows[0].user_id,
         email: reset.rows[0].email,
         action: 'use_password_reset',
       });
       await recordAuthenticationEvent(client, req, {
-        userId: reset.rows[0].user_id,
+        userId: consumed.rows[0].user_id,
         email: reset.rows[0].email,
         action: 'password_change',
       });
       await recordAuthenticationEvent(client, req, {
-        userId: reset.rows[0].user_id,
+        userId: consumed.rows[0].user_id,
         email: reset.rows[0].email,
         action: 'session_revoked',
       });
@@ -269,6 +282,59 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
       return res.status(500).json({ error: 'Could not reset the password.' });
     } finally {
       client.release();
+    }
+  });
+
+  app.post('/api/auth/password/change', async (req, res) => {
+    if (!req.user || !req.sessionId || req.authMethod !== 'cookie') {
+      return res.status(401).json({ error: 'Sign in with your password to change it.' });
+    }
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    const passwordError = validatePassword(newPassword, req.user.email);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+
+    try {
+      await write(pool, async (client) => {
+        const account = await client.query(
+          'SELECT id,email,password_hash FROM users WHERE id=$1 FOR UPDATE',
+          [req.user.id],
+        );
+        if (!account.rowCount || !verifyPassword(currentPassword, account.rows[0].password_hash)) {
+          throw Object.assign(new Error('The current password is incorrect.'), { status: 401 });
+        }
+        await client.query(
+          'UPDATE users SET password_hash=$1,updated_at=now() WHERE id=$2',
+          [hashPassword(newPassword), req.user.id],
+        );
+        const revoked = await client.query(
+          `UPDATE sessions SET revoked_at=now()
+           WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL
+           RETURNING id`,
+          [req.user.id, req.sessionId],
+        );
+        await recordAuthenticationEvent(client, req, {
+          userId: req.user.id,
+          email: req.user.email,
+          displayName: req.user.displayName,
+          action: 'password_change',
+        });
+        if (revoked.rowCount) {
+          await recordAuthenticationEvent(client, req, {
+            userId: req.user.id,
+            email: req.user.email,
+            displayName: req.user.displayName,
+            action: 'session_revoked',
+            detail: { count: revoked.rowCount },
+          });
+        }
+        return { ok: true };
+      });
+      return res.json({ ok: true });
+    } catch (error) {
+      if (error.status === 401) return res.status(401).json({ error: error.message });
+      console.error('Password change failed:', error);
+      return res.status(500).json({ error: 'The password could not be changed.' });
     }
   });
 
