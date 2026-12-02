@@ -1,0 +1,184 @@
+'use strict';
+const crypto=require('crypto');
+const {setSessionCookie,clearSessionCookie,hashSecret,hashPassword,verifyPassword,validatePassword}=require('../services/security');
+module.exports=function registerAuthRoutes(app,pool){
+ const signInAttempts=new Map(),registrationAttempts=new Map();
+ function clientAddress(req){const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();return forwarded||req.ip||'unknown';}
+ function rateLimited(map,key,limit,windowMs){const now=Date.now();const recent=(map.get(key)||[]).filter(at=>now-at<windowMs);recent.push(now);map.set(key,recent);return recent.length>limit;}
+  app.get('/api/auth/status', async (req, res) => {
+    try {
+      const { rows } = await pool.query('SELECT count(*)::int AS count FROM users');
+      res.json({ setupRequired: rows[0].count === 0 });
+    } catch (error) {
+      res.status(503).json({ error: 'Authentication is not ready.' });
+    }
+  });
+
+  app.post('/api/auth/setup', async (req, res) => {
+    const address = clientAddress(req);
+    if (rateLimited(registrationAttempts, address, 20, 60 * 60 * 1000)) {
+      res.set('Retry-After', '3600');
+      return res.status(429).json({ error: 'Too many sign-up attempts.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+    const workspaceName = typeof req.body?.workspaceName === 'string' ? req.body.workspaceName.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (!displayName || displayName.length > 80) return res.status(400).json({ error: 'Enter a display name of 1-80 characters.' });
+    if (!workspaceName || workspaceName.length > 80) return res.status(400).json({ error: 'Enter a workspace name of 1-80 characters.' });
+    const passwordError = validatePassword(password, email);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query('SELECT 1 FROM users LIMIT 1');
+      if (existing.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Initial setup is already complete.' });
+      }
+      const userResult = await client.query(
+        'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id,email,display_name',
+        [email, displayName, hashPassword(password)],
+      );
+      const workspaceResult = await client.query(
+        'INSERT INTO workspaces (name,timezone) VALUES ($1,$2) RETURNING id,name,timezone',
+        [workspaceName, 'Africa/Lagos'],
+      );
+      const user = userResult.rows[0];
+      const workspace = workspaceResult.rows[0];
+      await client.query(
+        'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+        [workspace.id, user.id, 'owner'],
+      );
+      await client.query(
+        'INSERT INTO notification_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
+        [user.id],
+      );
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await client.query(
+        'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+        [user.id, hashSecret(token), expiresAt],
+      );
+      await client.query('COMMIT');
+      setSessionCookie(res, token, expiresAt);
+      return res.status(201).json({
+        user: { id: user.id, email: user.email, displayName: user.display_name },
+        workspace: { id: workspace.id, name: workspace.name, timezone: workspace.timezone, role: 'owner' },
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.code === '23505') return res.status(409).json({ error: 'That account already exists.' });
+      console.error(error);
+      return res.status(500).json({ error: 'Could not complete setup.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    const address = clientAddress(req);
+    if (rateLimited(signInAttempts, address, 10, 15 * 60 * 1000)) {
+      res.set('Retry-After', '900');
+      return res.status(429).json({ error: 'Too many sign-in attempts.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const result = await pool.query(
+      'SELECT id,email,display_name,password_hash FROM users WHERE email=$1',
+      [email],
+    );
+    const user = result.rows[0];
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ error: 'Email or password is incorrect.' });
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await pool.query(
+      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+      [user.id, hashSecret(token), expiresAt],
+    );
+    setSessionCookie(res, token, expiresAt);
+    return res.json({ user: { id: user.id, email: user.email, displayName: user.display_name } });
+  });
+
+  app.post('/api/auth/password-reset/request', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const generic = { ok: true, message: 'If an account exists, reset instructions have been sent.' };
+    if (!email) return res.json(generic);
+    try {
+      const found = await pool.query('SELECT id,email FROM users WHERE email=$1', [email]);
+      if (found.rowCount) {
+        const token = crypto.randomBytes(32).toString('base64url');
+        await pool.query(
+          `INSERT INTO password_resets (user_id,token_hash,expires_at)
+           VALUES ($1,$2,now()+interval '1 hour')`,
+          [found.rows[0].id, hashSecret(token)],
+        );
+        await pool.query(
+          `INSERT INTO audit_log (actor_id,actor_name,action,target_type,target_id)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [found.rows[0].id, found.rows[0].email, 'request_password_reset', 'user', found.rows[0].id],
+        );
+      }
+    } catch (error) {
+      console.error(error);
+    }
+    return res.json(generic);
+  });
+
+  app.post('/api/auth/password-reset/submit', async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!token) return res.status(400).json({ error: 'The reset link is invalid.' });
+    const reset = await pool.query(
+      `SELECT pr.id,pr.user_id,u.email
+       FROM password_resets pr
+       JOIN users u ON u.id=pr.user_id
+       WHERE pr.token_hash=$1 AND pr.used_at IS NULL AND pr.expires_at > now()`,
+      [hashSecret(token)],
+    );
+    if (!reset.rowCount) return res.status(400).json({ error: 'The reset link is invalid or has expired.' });
+    const passwordError = validatePassword(password, reset.rows[0].email);
+    if (passwordError) return res.status(400).json({ error: passwordError });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE password_resets SET used_at=now() WHERE id=$1 AND used_at IS NULL', [reset.rows[0].id]);
+      await client.query('UPDATE users SET password_hash=$1,updated_at=now() WHERE id=$2', [
+        hashPassword(password),
+        reset.rows[0].user_id,
+      ]);
+      await client.query(
+        'UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL',
+        [reset.rows[0].user_id],
+      );
+      await client.query('COMMIT');
+      clearSessionCookie(res);
+      return res.json({ ok: true });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      console.error(error);
+      return res.status(500).json({ error: 'Could not reset the password.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    if (req.sessionId) {
+      await pool.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [req.sessionId]);
+    }
+    clearSessionCookie(res);
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', async (req, res) => {
+    if (!req.user) return res.status(401).json({ error: 'Sign in to continue.' });
+    res.json({ user: req.user });
+  });
+
+
+};

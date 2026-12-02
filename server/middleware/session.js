@@ -1,0 +1,21 @@
+'use strict';
+const { parseCookies, hashSecret } = require('../services/security');
+function createSessionMiddleware(pool) {
+  return async function loadSession(req,res,next) {
+    const bearer=/^Bearer\s+(.+)$/i.exec(req.headers.authorization||'');
+    if(bearer){req.apiToken=bearer[1];req.user=null;req.authMethod='token';return next();}
+    const cookie=parseCookies(req).session; if(!cookie)return next();
+    try { const {rows}=await pool.query('SELECT s.id,s.expires_at,s.last_seen_at,u.id AS user_id,u.email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()',[hashSecret(cookie)]); if(rows.length){req.user={id:rows[0].user_id,email:rows[0].email,displayName:rows[0].display_name};req.sessionId=rows[0].id;req.authMethod='cookie';} } catch(error) { /* Legacy mode remains available before foundation migrations. */ }
+    next();
+  };
+}
+function cookieWriteAllowed(req,res,next){
+  if(req.authMethod==='token'||req.authMethod!=='cookie')return next();
+  const origin=req.get('origin');
+  if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='OPTIONS'){
+    if(!req.headers['content-type']||!/^application\/json(?:;|$)/i.test(req.headers['content-type']))return res.status(415).json({error:'JSON required.'});
+    if(origin){const host=req.get('host');let originHost='';try{originHost=new URL(origin).host;}catch(_){return res.status(403).json({error:'Request origin is not allowed.'});}if(originHost!==host)return res.status(403).json({error:'Request origin is not allowed.'});}
+  }
+  next();
+}
+module.exports={createSessionMiddleware,cookieWriteAllowed};

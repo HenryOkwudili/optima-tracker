@@ -27,3 +27,9 @@
 - Foundation outbox/job/audit/preferences slice: PASS; one transactional domain event/outbox, SKIP LOCKED claim and append-only audit test.
 - Phase 2 assignee slice: PASS; real-PostgreSQL test validates workspace-member assignee assignment and sync.
 - Phase 2 hierarchy slice: PASS; real-PostgreSQL test validates five-level depth and cycle protection.
+
+## Server structure refactor
+- Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.
+- After refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.
+- Extracted routing, session/authorization middleware, domain validation, DB operations, and security/foundation services from `server.js` into `server/`; retained the `server.js` public exports and startup entry point.
+- `server.js` is now an 8-line bootstrap. Tests cover the legacy anonymous API, auth setup/login/logout, workspace and notification flows, and foundation utilities.
