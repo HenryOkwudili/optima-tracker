@@ -11,6 +11,12 @@
 - Dependency audit: not yet run
 - 10,000-task benchmark: not yet run
 
+## Truth audit 2 December 2026
+- Recomputed all 171 functional requirements, 26 business rules, 12 NFR rows and 19 acceptance scenarios from the current source.
+- Current totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent (228 rows total). The BRD claims 75 built; no requirement is counted Done without a full-criterion named test.
+- BRD quality claims (77 API tests, 17 browser scenarios, axe scans, 10,000-task benchmark) are unverified. Only 15 repository `node:test` cases exist; Playwright, axe, benchmark and CI workflow are absent.
+- Verified `backup/pre-copilot` had 12 named tests; all remain present.
+
 ## Phase 1
 - Foundation migration and auth slice: PASS build and 13 real-PostgreSQL tests.
 - Verified: first-account setup, hashed-session login/logout, workspace creation, password rejection and migration bootstrap.

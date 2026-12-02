@@ -1,243 +1,270 @@
 # Gap Analysis
 
-Generated 1 December 2026. Reconciled against `backup/pre-copilot` before feature implementation. `Divergent` means the original behavior conflicts with a BRD rule.
+Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its full acceptance criterion has a named automated test. No functional requirement currently meets that bar.
 
-## Functional requirements — one row per requirements.csv line
+## Functional requirements (171 rows from requirements.csv)
 
-| ID | BRD status | ACTUAL status | Original code | Evidence | Gap | Phase | Effort |
-|---|---|---|---|---|---|---|---|
-| FR-AUT-01 | Built | Partial | Original: Missing | Setup/login and scrypt password storage exist; breach/reuse/invitations still pending | FR-AUT-01/02 | Phase 1 | M |
-| FR-AUT-02 | Built | Partial | Original: Missing | Setup/login and scrypt password storage exist; breach/reuse/invitations still pending | FR-AUT-01/02 | Phase 1 | M |
-| FR-AUT-03 | Built | Done | Original: Missing | Server has random hashed 30-day session cookies and logout revocation | FR-AUT-03 | Phase 1 | M |
-| FR-AUT-04 | Built | Partial | Original: Missing | Reset request/submit, 1-hour rows and session revocation exist | FR-AUT-04 | Phase 1 | M |
-| FR-AUT-05 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-05 | Unassigned | L |
-| FR-AUT-06 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-06 | Unassigned | L |
-| FR-AUT-07 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-07 | Unassigned | L |
-| FR-AUT-08 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-08 | Unassigned | L |
-| FR-AUT-09 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-09 | Unassigned | L |
-| FR-AUT-10 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-10 | Unassigned | L |
-| FR-AUT-11 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-11 | Unassigned | L |
-| FR-AUT-12 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-12 | Unassigned | L |
-| FR-AUT-13 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-13 | Unassigned | L |
-| FR-AUT-14 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUT-14 | Unassigned | L |
-| FR-AUT-15 | Partial | Partial | Original: Missing | Minimum 12 and refusal UI/server logic are partial; breach/reuse remain off/defaulted | FR-AUT-15 | Phase 1 | M |
-| FR-WSP-01 | Built | Partial | Original: Missing | Workspace tables, roles, create/delete/restore, settings and timezone foundation exist; UI and full isolation remain | FR-WSP-01 | Phase 1 | M/L |
-| FR-WSP-02 | Built | Partial | Original: Missing | Workspace tables, roles, create/delete/restore, settings and timezone foundation exist; UI and full isolation remain | FR-WSP-02 | Phase 1 | M/L |
-| FR-WSP-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-03 | Unassigned | L |
-| FR-WSP-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-04 | Unassigned | L |
-| FR-WSP-05 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-05 | Unassigned | L |
-| FR-WSP-06 | Built | Partial | Original: Missing | Workspace tables, roles, create/delete/restore, settings and timezone foundation exist; UI and full isolation remain | FR-WSP-06 | Phase 1 | M/L |
-| FR-WSP-07 | Partial | Partial | Original: Missing | Workspace tables, roles, create/delete/restore, settings and timezone foundation exist; UI and full isolation remain | FR-WSP-07 | Phase 1 | M/L |
-| FR-WSP-08 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-08 | Unassigned | L |
-| FR-WSP-09 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-09 | Unassigned | L |
-| FR-WSP-10 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-10 | Unassigned | L |
-| FR-WSP-11 | Planned | Partial | Original: Missing | Workspace tables, roles, create/delete/restore, settings and timezone foundation exist; UI and full isolation remain | FR-WSP-11 | Phase 1 | M/L |
-| FR-WSP-12 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-WSP-12 | Unassigned | L |
-| FR-PRJ-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-01 | Unassigned | L |
-| FR-PRJ-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-02 | Unassigned | L |
-| FR-PRJ-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-03 | Unassigned | L |
-| FR-PRJ-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-04 | Unassigned | L |
-| FR-PRJ-05 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-05 | Unassigned | L |
-| FR-PRJ-06 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-06 | Unassigned | L |
-| FR-PRJ-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-07 | Unassigned | L |
-| FR-PRJ-08 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-08 | Unassigned | L |
-| FR-PRJ-09 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-PRJ-09 | Unassigned | L |
-| FR-TSK-01 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-01 | Phase 2 | M |
-| FR-TSK-02 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-02 | Phase 2 | M |
-| FR-TSK-03 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-03 | Phase 2 | M |
-| FR-TSK-04 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-04 | Phase 2 | M |
-| FR-TSK-05 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-05 | Phase 2 | M |
-| FR-TSK-06 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-06 | Phase 2 | M |
-| FR-TSK-07 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-07 | Phase 2 | M |
-| FR-TSK-08 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-08 | Phase 2 | M |
-| FR-TSK-09 | Built | Partial | Original: Present but unstructured | Original task CRUD/subtasks/validation exist; BRD auth, history, conflict and project boundaries need verification | FR-TSK-09 | Phase 2 | M |
-| FR-TSK-10 | Planned | Partial | Original: Missing; task_assignees, member validation and assignee sync exist | Add notifications, My Tasks and full assignee UI/API behavior | FR-TSK-10 | Phase 2 | M |
-| FR-TSK-11 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-11 | Unassigned | M |
-| FR-TSK-12 | Planned | Partial | Original: Missing; parentTaskId and five-level/cycle validation exist | Add aggregate progress, estimates/story-points roll-up and UI | FR-TSK-12 | Phase 2 | M |
-| FR-TSK-13 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-13 | Unassigned | M |
-| FR-TSK-14 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-14 | Unassigned | M |
-| FR-TSK-15 | Planned | Partial | Original: Missing | Original permanent delete became 30-day soft delete with restore for tasks/subtasks | FR-TSK-15 | Phase 1 | M |
-| FR-TSK-16 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-TSK-16 | Unassigned | M |
-| FR-REL-01 | Built | Partial | Original: Partially present | Subtasks and one-level recurrence/daily close-out behavior exist; loop relations and full recurrence need work | FR-REL-01 | Phase 2 | M |
-| FR-REL-02 | Built | Partial | Original: Partially present | Subtasks and one-level recurrence/daily close-out behavior exist; loop relations and full recurrence need work | FR-REL-02 | Phase 2 | M |
-| FR-REL-03 | Built | Partial | Original: Partially present | Subtasks and one-level recurrence/daily close-out behavior exist; loop relations and full recurrence need work | FR-REL-03 | Phase 2 | M |
-| FR-REL-04 | Built | Partial | Original: Partially present | Subtasks and one-level recurrence/daily close-out behavior exist; loop relations and full recurrence need work | FR-REL-04 | Phase 2 | M |
-| FR-REL-05 | Built | Partial | Original: Partially present | Subtasks and one-level recurrence/daily close-out behavior exist; loop relations and full recurrence need work | FR-REL-05 | Phase 2 | M |
-| FR-REL-06 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-REL-06 | Unassigned | M |
-| FR-REL-07 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-REL-07 | Unassigned | M |
-| FR-REL-08 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-REL-08 | Unassigned | M |
-| FR-FLD-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-01 | Unassigned | L |
-| FR-FLD-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-02 | Unassigned | L |
-| FR-FLD-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-03 | Unassigned | L |
-| FR-FLD-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-04 | Unassigned | L |
-| FR-FLD-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-05 | Unassigned | L |
-| FR-FLD-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-06 | Unassigned | L |
-| FR-FLD-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FLD-07 | Unassigned | L |
-| FR-VWS-01 | Built | Partial | Original: Present | Original list/board/calendar-like/daily UI exists; BRD filtering, keyboard and view parity need verification | FR-VWS-01 | Phase 3 | M |
-| FR-VWS-02 | Built | Partial | Original: Present | Original list/board/calendar-like/daily UI exists; BRD filtering, keyboard and view parity need verification | FR-VWS-02 | Phase 3 | M |
-| FR-VWS-03 | Built | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-03 | Unassigned | M |
-| FR-VWS-04 | Built | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-04 | Unassigned | M |
-| FR-VWS-05 | Built | Partial | Original: Present | Original list/board/calendar-like/daily UI exists; BRD filtering, keyboard and view parity need verification | FR-VWS-05 | Phase 3 | M |
-| FR-VWS-06 | Built | Partial | Original: Present | Original list/board/calendar-like/daily UI exists; BRD filtering, keyboard and view parity need verification | FR-VWS-06 | Phase 3 | M |
-| FR-VWS-07 | Built | Partial | Original: Present | Original list/board/calendar-like/daily UI exists; BRD filtering, keyboard and view parity need verification | FR-VWS-07 | Phase 3 | M |
-| FR-VWS-08 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-08 | Unassigned | M |
-| FR-VWS-09 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-09 | Unassigned | M |
-| FR-VWS-10 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-10 | Unassigned | M |
-| FR-VWS-11 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-11 | Unassigned | M |
-| FR-VWS-12 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-12 | Unassigned | M |
-| FR-VWS-13 | Planned | Missing | Original: Not directly confirmed | Verify implementation against acceptance criterion | FR-VWS-13 | Unassigned | M |
-| FR-SPR-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-01 | Unassigned | L |
-| FR-SPR-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-02 | Unassigned | L |
-| FR-SPR-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-03 | Unassigned | L |
-| FR-SPR-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-04 | Unassigned | L |
-| FR-SPR-05 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-05 | Unassigned | L |
-| FR-SPR-06 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-06 | Unassigned | L |
-| FR-SPR-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-07 | Unassigned | L |
-| FR-SPR-08 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-08 | Unassigned | L |
-| FR-SPR-09 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-09 | Unassigned | L |
-| FR-SPR-10 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SPR-10 | Unassigned | L |
-| FR-SRC-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-01 | Unassigned | L |
-| FR-SRC-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-02 | Unassigned | L |
-| FR-SRC-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-03 | Unassigned | L |
-| FR-SRC-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-04 | Unassigned | L |
-| FR-SRC-05 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-05 | Unassigned | L |
-| FR-SRC-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-06 | Unassigned | L |
-| FR-SRC-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-07 | Unassigned | L |
-| FR-SRC-08 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-08 | Unassigned | L |
-| FR-SRC-09 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-SRC-09 | Unassigned | L |
-| FR-COL-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-01 | Unassigned | L |
-| FR-COL-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-02 | Unassigned | L |
-| FR-COL-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-03 | Unassigned | L |
-| FR-COL-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-04 | Unassigned | L |
-| FR-COL-05 | Partial | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-05 | Unassigned | L |
-| FR-COL-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-06 | Unassigned | L |
-| FR-COL-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-COL-07 | Unassigned | L |
-| FR-NTF-01 | Built | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-01 | Phase 3 | M |
-| FR-NTF-02 | Built | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-02 | Phase 3 | M |
-| FR-NTF-03 | Built | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-03 | Phase 3 | M |
-| FR-NTF-04 | Built | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-04 | Phase 3 | M |
-| FR-NTF-05 | Built | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-05 | Phase 3 | M |
-| FR-NTF-06 | Planned | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-06 | Phase 3 | M |
-| FR-NTF-07 | Planned | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-07 | Phase 3 | M |
-| FR-NTF-08 | Planned | Partial | Original: Notifications UI present | BRD notification model/preferences foundation exists; server delivery/digest remains | FR-NTF-08 | Phase 3 | M |
-| FR-FIL-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-01 | Unassigned | L |
-| FR-FIL-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-02 | Unassigned | L |
-| FR-FIL-03 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-03 | Unassigned | L |
-| FR-FIL-04 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-04 | Unassigned | L |
-| FR-FIL-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-05 | Unassigned | L |
-| FR-FIL-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-06 | Unassigned | L |
-| FR-FIL-07 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-FIL-07 | Unassigned | L |
-| FR-RPT-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-01 | Unassigned | L |
-| FR-RPT-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-02 | Unassigned | L |
-| FR-RPT-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-03 | Unassigned | L |
-| FR-RPT-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-04 | Unassigned | L |
-| FR-RPT-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-05 | Unassigned | L |
-| FR-RPT-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-RPT-06 | Unassigned | L |
-| FR-IMP-01 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-01 | Unassigned | L |
-| FR-IMP-02 | Built | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-02 | Unassigned | L |
-| FR-IMP-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-03 | Unassigned | L |
-| FR-IMP-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-04 | Unassigned | L |
-| FR-IMP-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-05 | Unassigned | L |
-| FR-IMP-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-IMP-06 | Unassigned | L |
-| FR-AUTO-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-01 | Unassigned | L |
-| FR-AUTO-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-02 | Unassigned | L |
-| FR-AUTO-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-03 | Unassigned | L |
-| FR-AUTO-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-04 | Unassigned | L |
-| FR-AUTO-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-05 | Unassigned | L |
-| FR-AUTO-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AUTO-06 | Unassigned | L |
-| FR-TIM-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-TIM-01 | Unassigned | L |
-| FR-TIM-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-TIM-02 | Unassigned | L |
-| FR-TIM-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-TIM-03 | Unassigned | L |
-| FR-TIM-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-TIM-04 | Unassigned | L |
-| FR-DOC-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-DOC-01 | Unassigned | L |
-| FR-DOC-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-DOC-02 | Unassigned | L |
-| FR-DOC-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-DOC-03 | Unassigned | L |
-| FR-DOC-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-DOC-04 | Unassigned | L |
-| FR-INT-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-01 | Unassigned | L |
-| FR-INT-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-02 | Unassigned | L |
-| FR-INT-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-03 | Unassigned | L |
-| FR-INT-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-04 | Unassigned | L |
-| FR-INT-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-05 | Unassigned | L |
-| FR-INT-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-INT-06 | Unassigned | L |
-| FR-ADM-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-01 | Unassigned | L |
-| FR-ADM-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-02 | Unassigned | L |
-| FR-ADM-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-03 | Unassigned | L |
-| FR-ADM-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-04 | Unassigned | L |
-| FR-ADM-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-05 | Unassigned | L |
-| FR-ADM-06 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-ADM-06 | Unassigned | L |
-| FR-AI-01 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AI-01 | Unassigned | L |
-| FR-AI-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AI-02 | Unassigned | L |
-| FR-AI-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AI-03 | Unassigned | L |
-| FR-AI-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AI-04 | Unassigned | L |
-| FR-AI-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-AI-05 | Unassigned | L |
-| FR-MOB-01 | Partial | Missing | Original: Missing | No implementation matching this requirement is present | FR-MOB-01 | Unassigned | L |
-| FR-MOB-02 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-MOB-02 | Unassigned | L |
-| FR-MOB-03 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-MOB-03 | Unassigned | L |
-| FR-MOB-04 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-MOB-04 | Unassigned | L |
-| FR-MOB-05 | Planned | Missing | Original: Missing | No implementation matching this requirement is present | FR-MOB-05 | Unassigned | L |
-| FR-BRN-01 | Built | Done | Original: Present | Cortex Tracker name was already introduced in this baseline; keep consistent | FR-BRN-01 | Phase 6 | S |
-| FR-BRN-02 | Planned | Missing | Original: Missing | Manual trademark clearance remains external | FR-BRN-02 | Phase 6 | S |
+| ID | BRD status | ACTUAL status | Code evidence and gap | Test evidence |
+|---|---|---|---|---|
+| FR-AUT-01 | Built | Partial | Auth routes use scrypt, but credential timing and abuse controls lack acceptance tests. | server.js authentication handlers; no auth-specific assertions |
+| FR-AUT-02 | Built | Partial | One-time setup creates owner/workspace; invitation-only account creation is absent. | /api/auth/setup; no invitation routes |
+| FR-AUT-03 | Built | Partial | Random hashed session token and logout exist; sliding renewal/expiry assertions absent. | sessions migration and auth handlers |
+| FR-AUT-04 | Built | Partial | Reset requests return a generic response and submit revokes sessions; email, rate limits and once-only test absent. | /api/auth/password-reset/* |
+| FR-AUT-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-08 | Built | Partial | In-memory sign-in and setup throttles exist; reset limits and persistence are missing. | server.js signInAttempts/registrationAttempts |
+| FR-AUT-09 | Built | Partial | Cookie writes with an Origin are checked; missing-Origin policy is permissive and no origin test exists. | cookieWriteAllowed middleware |
+| FR-AUT-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUT-15 | Partial | Partial | Server rejects some weak patterns and setup UI suggests a password; breach/reuse/policy controls and full password-field coverage are absent. | validatePassword; AuthGate.jsx |
+| FR-WSP-01 | Built | Divergent | Workspace records exist, but legacy task APIs and sync are global rather than workspace-isolated. | docs table has no workspace/project foreign key; /api/sync |
+| FR-WSP-02 | Built | Divergent | Role middleware protects selected workspace routes only; task APIs do not enforce role matrix. | requireWorkspaceRole; generic /api/:coll routes |
+| FR-WSP-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-06 | Built | Partial | Member change/remove and leave exist; task unassignment and full role matrix are missing. | workspace member routes |
+| FR-WSP-07 | Partial | Partial | Name-confirmed deletion and owner restore exist; purge job, notification, and restore tests are absent. | workspace deleted_at/purge_at and routes |
+| FR-WSP-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-WSP-11 | Planned | Partial | Africa/Lagos default and setting update exist; timezone validation and due/scheduled semantics do not. | migration 001 and settings route |
+| FR-WSP-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-PRJ-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TSK-01 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-02 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-03 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-05 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-06 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-07 | Built | Divergent | Any caller accepted by the legacy endpoint can soft-delete any task; author/Admin checks are absent. | DELETE /api/:coll/:id |
+| FR-TSK-08 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-09 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-TSK-10 | Planned | Partial | Assignee table and member validation exist; assignment endpoint is not scoped to the task workspace; no UI/filter/notification. | migration 003; PUT /api/tasks/:taskId/assignees |
+| FR-TSK-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TSK-12 | Planned | Partial | Parent-task id validation rejects cycles and depth beyond five; roll-ups and named exact acceptance test are incomplete. | PATCH parentTaskId hierarchy checks |
+| FR-TSK-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TSK-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TSK-15 | Planned | Partial | Task/subtask soft-delete and restore work; purge worker and permission checks are absent. | migration 002; delete/restore handlers |
+| FR-TSK-16 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-01 | Built | Partial | Legacy one-level subtasks and display exist; nested relational structure/acceptance coverage is incomplete. | subtasks collection; TaskDialog.jsx |
+| FR-REL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FLD-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-01 | Built | Partial | Legacy task list exists; grouping/100-row window and 10k performance evidence absent. | TaskTable.jsx |
+| FR-VWS-02 | Built | Partial | Board drag/drop exists; exact ordering, keyboard alternative and announcements are absent. | KanbanBoard.jsx |
+| FR-VWS-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-06 | Built | Partial | Daily checklist screen exists; full BRD workflow and behavior test absent. | App.jsx daily view |
+| FR-VWS-07 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-VWS-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-01 | Built | Partial | Client-side title/key-ish filtering exists; project scope and matching test absent. | App.jsx matchingTasks |
+| FR-SRC-02 | Built | Partial | Client-side workstream/owner/status/search filters exist; BRD filter set and test coverage are incomplete. | App.jsx matchingTasks |
+| FR-SRC-03 | Built | Partial | Client-side sorting exists; BRD grouping/persistence and test coverage absent. | App.jsx matchingTasks |
+| FR-SRC-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SRC-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-05 | Partial | Partial | Four-second polling exists, but no multi-user event test verifies the requirement. | App.jsx refresh interval |
+| FR-COL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-COL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-NTF-01 | Built | Partial | Overdue-task popover exists, not event-driven notifications or unread inbox. | Notifications.jsx |
+| FR-NTF-02 | Built | Missing | No persisted notification state/read API. | No notification entity or endpoints |
+| FR-NTF-03 | Built | Partial | Overdue reminders are derived in the UI; due-today/Inbox semantics and tests absent. | Notifications.jsx; utils.js |
+| FR-NTF-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server.js legacy close-out behavior |
+| FR-NTF-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-NTF-06 | Planned | Partial | Basic email enabled/digest-minute preferences exist; per-event/channel settings and tests are incomplete. | notification_preferences migration and endpoints |
+| FR-NTF-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-NTF-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-FIL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-01 | Built | Partial | Daily close-out overview exists; required my-work, workload and activity metrics are absent. | Overview.jsx |
+| FR-RPT-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-RPT-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-01 | Built | Partial | Browser XLSX export exists; workbook is close-out-specific and full BRD columns are incomplete. | App.jsx exportWorkbook; public/vendor/xlsx.full.min.js |
+| FR-IMP-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-IMP-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TIM-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TIM-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TIM-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-TIM-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-DOC-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-DOC-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-DOC-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-DOC-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-INT-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-ADM-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AI-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AI-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AI-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AI-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AI-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-MOB-01 | Partial | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-MOB-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-MOB-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-MOB-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-MOB-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-BRN-01 | Built | Divergent | The UI/package still use Optima Close-out Tracker and the old export filename. | package.json; index.html; App.jsx; README.md |
+| FR-BRN-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 
-## Business rules — BRL-01 to BRL-26
+## Business rules (BRL-01 to BRL-26)
 
-| ID | BRD status | ACTUAL status | Original code | Evidence | Gap | Phase | Effort |
-|---|---|---|---|---|---|---|---|
-| BRL-01 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-02 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-03 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-04 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-05 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-06 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-07 | Required | Partial | Original: Partial or missing | Plain due date/time fields exist; workspace timezone foundation exists | Implement and test server-side | Phase 1+ | M |
-| BRL-08 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-09 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-10 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-11 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-12 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-13 | Required | Partial | Original: Partial or missing | Workspace last-owner checks exist | Implement and test server-side | Phase 1+ | M |
-| BRL-14 | Required | Partial | Original: Partial or missing | Task delete/trash and bulk CRUD behavior require BRD verification | Implement and test server-side | Phase 1+ | M |
-| BRL-15 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-16 | Required | Partial | Original: Partial or missing | CSP and validation exist; markdown rendering needs audit | Implement and test server-side | Phase 1+ | M |
-| BRL-17 | Required | Partial | Original: Partial or missing | Cookie vs bearer API policy needs public API implementation | Implement and test server-side | Phase 1+ | M |
-| BRL-18 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-19 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-20 | Required | Missing | Original: Missing | Task delete/trash and bulk CRUD behavior require BRD verification | Implement and test server-side | Phase 1+ | M |
-| BRL-21 | Required | Missing | Original: Missing | Task delete/trash and bulk CRUD behavior require BRD verification | Implement and test server-side | Phase 1+ | M |
-| BRL-22 | Required | Missing | Original: Missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-23 | Required | Partial | Original: Partial or missing | Central requireUser and requireWorkspaceRole middleware exist | Implement and test server-side | Phase 1+ | M |
-| BRL-24 | Required | Partial | Original: Partial or missing | Workspace soft-delete/restore implemented; purge worker remains | Implement and test server-side | Phase 1+ | M |
-| BRL-25 | Required | Partial | Original: Partial or missing | No centralized server policy found | Implement and test server-side | Phase 1+ | M |
-| BRL-26 | Required | Partial | Original: Partial or missing | Password and workspace policy defaults need an admin policy model | Implement and test server-side | Phase 1+ | M |
+| ID | ACTUAL status | Code evidence and gap | Test evidence |
+|---|---|---|---|
+| BRL-01 | Partial | Some password pattern checks and in-memory sign-in throttling; common-password coverage, all rate limits and tests incomplete. | No named rule-complete acceptance test |
+| BRL-02 | Partial | 30-day session created, but sliding renewal is absent. | No named rule-complete acceptance test |
+| BRL-03 | Partial | Password reset token expiry exists; invitations absent and reset expiry/one-use not tested. | No named rule-complete acceptance test |
+| BRL-04 | Partial | Workspace name has length check; other entity limits cannot be applied without those entities. | No named rule-complete acceptance test |
+| BRL-05 | Missing | No project/task-key schema. | No named rule-complete acceptance test |
+| BRL-06 | Partial | Title has basic validation; BRD estimate, points, comments and mentions rules absent. | No named rule-complete acceptance test |
+| BRL-07 | Partial | Legacy date/time fields; workspace timezone exists but date/time validation absent. | No named rule-complete acceptance test |
+| BRL-08 | Missing | No project status entities. | No named rule-complete acceptance test |
+| BRL-09 | Missing | No label/status/custom-field domain entities. | No named rule-complete acceptance test |
+| BRL-10 | Missing | No task relation graph. | No named rule-complete acceptance test |
+| BRL-11 | Missing | No sprint model. | No named rule-complete acceptance test |
+| BRL-12 | Missing | No archived project behavior. | No named rule-complete acceptance test |
+| BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
+| BRL-14 | Divergent | Generic delete is not creator/Admin-gated; task soft-delete excludes comments/files/relations. | No named rule-complete acceptance test |
+| BRL-15 | Missing | No attachment system. | No named rule-complete acceptance test |
+| BRL-16 | Missing | No safe Markdown renderer. | No named rule-complete acceptance test |
+| BRL-17 | Partial | Cookie origin guard exists; bearer token authentication is not implemented. | No named rule-complete acceptance test |
+| BRL-18 | Divergent | Legacy task IDs are globally addressable; unknown/forbidden 404 behavior is not enforced by workspace. | No named rule-complete acceptance test |
+| BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
+| BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
+| BRL-21 | Missing | No all-or-nothing bulk API. | No named rule-complete acceptance test |
+| BRL-22 | Missing | No cursor pagination. | No named rule-complete acceptance test |
+| BRL-23 | Divergent | Workspace membership middleware does not guard generic task/sync endpoints. | No named rule-complete acceptance test |
+| BRL-24 | Partial | Workspace soft-delete and owner restore exist; purge scheduling and deadlines do not. | No named rule-complete acceptance test |
+| BRL-25 | Missing | Most BRL planned limits are not implemented. | No named rule-complete acceptance test |
+| BRL-26 | Missing | No policy model that can tighten defaults. | No named rule-complete acceptance test |
 
-## Acceptance scenarios — T-01 to T-19
+## Non-functional requirements
 
-| ID | BRD status | ACTUAL status | Original code | Evidence | Gap | Phase | Effort |
-|---|---|---|---|---|---|---|---|
-| T-01 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-02 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-03 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-04 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-05 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-06 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-07 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-08 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-09 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-10 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-11 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-12 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-13 | Scenario | Missing | Original: Not present | Workspace typed-name deletion is implemented; restore test remains | Add API/Playwright scenario and implementation | Phase 1+ | M |
-| T-14 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 5+ | M |
-| T-15 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 5+ | M |
-| T-16 | Scenario | Missing | Original: Not present | No matching automated scenario yet | Add API/Playwright scenario and implementation | Phase 5+ | M |
-| T-17 | Scenario | Missing | Original: Not present | Member and last-owner behavior partly tested | Add API/Playwright scenario and implementation | Phase 1 | M |
-| T-18 | Scenario | Missing | Original: Not present | Member and last-owner behavior partly tested | Add API/Playwright scenario and implementation | Phase 1 | M |
-| T-19 | Scenario | Missing | Original: Not present | Bearer public API is not implemented | Add API/Playwright scenario and implementation | Phase 5 | M |
+| ID | ACTUAL status | Evidence and gap | Test evidence |
+|---|---|---|---|
+| NFR-PERF | Partial | 100-task/300-subtask sync test only; no 10,000-task benchmark. | No qualifying named acceptance test |
+| NFR-SCALE | Missing | No load test or shared distributed rate/session store. | No qualifying named acceptance test |
+| NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
+| NFR-SEC | Divergent | Security headers/password hashing exist, but app task API remains globally writable after auth; no ASVS review. | No qualifying named acceptance test |
+| NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
+| NFR-A11Y | Missing | No axe/Playwright tests or accessibility workflow. | No qualifying named acceptance test |
+| NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
+| NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
+| NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
+| NFR-OBS | Partial | Health endpoint and console logging only. | No qualifying named acceptance test |
+| NFR-MAINT | Partial | node:test and Vite build exist; no lint/type/CI workflow. | No qualifying named acceptance test |
+| NFR-USAB | Missing | No pilot/user evidence. | No qualifying named acceptance test |
 
-## Extra / undocumented behavior (keep)
+## Acceptance scenarios (T-01 to T-19)
 
-- Close-out daily checklist fields and workstream/owner option lists.
-- Local theme/view/sidebar persistence.
-- Polling sync every four seconds.
-- Placeholder task cleanup and task numbering.
-- Excel export in the browser.
-- Legacy task/subtask generic JSON collections, retained for migration compatibility.
+| ID | ACTUAL status | Evidence and gap | Test evidence |
+|---|---|---|---|
+| T-01 | Partial | Setup API tested; second visitor invitation refusal not covered. | No named end-to-end scenario |
+| T-02 | Partial | Same wrong-password message implemented; rate-limit/timing scenario absent. | No named end-to-end scenario |
+| T-03 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-04 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-05 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-06 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-07 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-08 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-09 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-10 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-11 | Partial | Legacy test seeds 100 tasks, not 10,000 or browser rendering. | No named end-to-end scenario |
+| T-12 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-13 | Partial | Workspace delete routes exist; scenario not tested. | No named end-to-end scenario |
+| T-14 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-15 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-16 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-17 | Partial | Owner setup/create test exists; member/viewer 403 and outsider 404 not tested. | No named end-to-end scenario |
+| T-18 | Partial | Member removal and last-owner leave paths appear in one integration test; full 4-case matrix absent. | No named end-to-end scenario |
+| T-19 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+
+## Recomputed totals
+
+| Status | Count |
+|---|---:|
+| Done | 0 |
+| Partial | 55 |
+| Missing | 165 |
+| Divergent | 8 |
+| **Total rows** | **228** |
+
+The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **0**. BRD statuses are retained per row but not treated as evidence.
+
+## Extra / undocumented behavior (preserve)
+
+- Daily close-out checklist fields and workstream/owner option lists.
+- Local theme/view/sidebar preferences, polling and legacy task number behavior.
+- Placeholder cleanup and browser-generated Excel export.
+- Global generic JSONB collections retained for compatibility; they are not workspace-safe.

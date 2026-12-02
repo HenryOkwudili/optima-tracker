@@ -1,5 +1,8 @@
 # Progress
 
+## Truth audit (2 December 2026)
+Recomputed against the actual repository: 0 Done, 55 Partial, 165 Missing, 8 Divergent. The gap register includes 171 functional requirements, 26 BRL rules, 12 NFR rows and T-01..T-19.
+
 | Phase | Status | FRs completed | Notes |
 |---|---|---:|---|
 | Step 0: orientation | Complete | 0 | Baseline, gap and implementation documents |

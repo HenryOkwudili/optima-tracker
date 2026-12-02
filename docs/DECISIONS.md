@@ -24,5 +24,19 @@
 - Node.js 22, Express, PostgreSQL 16, React 19, Vite, Tailwind.
 - Do not add a queue, search service, object store or separate real-time service before the existing stack cannot satisfy the requirement.
 
+## BRD implementation and quality-claim verification (2 December 2026)
+
+The BRD's “Built” labels are planning metadata, not evidence. Each requirement is being reclassified from repository code and named tests in `docs/GAP_ANALYSIS.md`.
+
+The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 10,000-task benchmark. These claims are **unverified and not present in this repository**:
+
+- API tests: the repository currently has 15 named `node:test` cases in `test/api.test.js` and `test/public-api.test.js` combined. The original baseline's 12 named tests are retained. The API tests require a local PostgreSQL test database.
+- Browser scenarios: no Playwright dependency, config, or browser tests exist.
+- Accessibility scans: no axe dependency or scan exists.
+- 10,000-task benchmark: no benchmark script or recorded run exists; the existing DB test exercises 100 tasks and 300 subtasks.
+- CI workflow: no `.github/workflows` files exist.
+
+The working product is still branded “Optima Close-out Tracker” in package metadata and UI text; the Cortex naming requirement is not met.
+
 ## Open legal item
 - A manual trademark clearance remains for the product owner. It blocks public launch, not implementation.
