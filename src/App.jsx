@@ -6,6 +6,7 @@ import KanbanBoard from './components/KanbanBoard.jsx';
 import ManageOptionsDialog from './components/ManageOptionsDialog.jsx';
 import Notifications from './components/Notifications.jsx';
 import Overview from './components/Overview.jsx';
+import ActivityPage from './components/ActivityPage.jsx';
 import ProjectWorkspace from './components/ProjectWorkspace.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
@@ -69,7 +70,7 @@ export default function App() {
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionKind, setManageOptionKind] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [page, setPage] = useState('tracker');
+  const [page, setPage] = useState(() => new URLSearchParams(window.location.search).has('project') ? 'projects' : 'tracker');
   const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
   const {
     addOption,
@@ -425,6 +426,7 @@ export default function App() {
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
         {page === 'projects' ? <ProjectWorkspace userId={authUser.id} workspace={authWorkspace} />
+          : page === 'activity' ? <ActivityPage workspace={authWorkspace} />
           : page === 'my-tasks' ? <MyTasksPage />
             : page === 'inbox' ? <InboxPage />
               : <>
@@ -487,6 +489,7 @@ export default function App() {
       {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} labels={labels} members={members} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { openTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} workspaceId={authWorkspace.id} /></div>}
       {selectedTask && <TaskDialog
         canWrite={canWrite}
+        currentUserId={authUser.id}
         defaultDay={allDays ? toDateInput() : date}
         labels={labels}
         members={members}
@@ -498,6 +501,7 @@ export default function App() {
         onSave={saveTask}
         owners={owners}
         saving={saving}
+        workspaceRole={authWorkspace?.role}
         workspaceId={authWorkspace.id}
         task={selectedTask}
         workstreams={workstreams}

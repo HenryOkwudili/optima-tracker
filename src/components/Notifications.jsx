@@ -86,18 +86,15 @@ export default function Notifications({ tasks, canWrite, members, labels, worksp
           {activityLoading && <p className="px-3 py-2 text-sm text-slate-600 dark:text-slate-300" role="status">Loading activity…</p>}
           {activityError && <p className="px-3 py-2 text-sm text-red-700 dark:text-red-300" role="alert">{activityError}</p>}
           {!activityLoading && !activityError && activity.length === 0 && <p className="px-3 py-2 text-sm text-slate-600 dark:text-slate-300">No recent task activity.</p>}
-          {!activityLoading && !activityError && activity.map((item) => {
-            const task = tasks.find((current) => current.id === item.task_id);
-            return (
+          {!activityLoading && !activityError && activity.map((item) => (
               <article className="rounded-lg px-3 py-2 text-xs text-slate-700 dark:text-slate-200" key={item.id}>
-                <p><span className="font-semibold">{item.actor_name}</span> {item.action} <span className="font-medium">{fieldName(item.field)}</span></p>
+                <p><span className="font-semibold">{item.actor_name}</span> {item.action} <span className="font-medium">{fieldName(item.field)}</span> in {item.project_key}</p>
                 {item.before_value !== null && <p className="mt-1 break-words text-slate-600 dark:text-slate-300">{displayValue(item.field, item.before_value)} → {displayValue(item.field, item.after_value)}</p>}
                 {item.before_value === null && item.after_value !== null && <p className="mt-1 break-words text-slate-600 dark:text-slate-300">{displayValue(item.field, item.after_value)}</p>}
-                <button className="mt-1 text-left font-medium text-blue-700 underline dark:text-blue-300 disabled:no-underline disabled:opacity-70" disabled={!task} onClick={() => task && onOpen(task)} type="button">{item.task_title || 'Task'}</button>
+                <a className="mt-1 block font-medium text-blue-700 underline dark:text-blue-300" href={`/?project=${encodeURIComponent(item.project_id)}&task=${encodeURIComponent(item.task_id)}`}>{item.project_key}-{item.project_number} · {item.task_title || 'Task'}</a>
                 <time className="ml-2 text-slate-600 dark:text-slate-400">{new Date(item.created_at).toLocaleString()}</time>
               </article>
-            );
-          })}
+          ))}
         </div>
       </section>
     </div>

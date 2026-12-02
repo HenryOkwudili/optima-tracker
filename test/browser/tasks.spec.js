@@ -100,10 +100,31 @@ async function mockTaskApi(page, {
     }
     if (path === `/api/tasks/${task.id}/comments` && method === 'POST') {
       const input = request.postDataJSON();
-      const comment = { id: `comment-${comments.length + 1}`, body: input.body, author_name: 'Alex' };
+      const comment = {
+        id: `comment-${comments.length + 1}`,
+        body: input.body,
+        author_id: 'user-1',
+        author_name: 'Alex',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
       comments.push(comment);
       history.push({ id: `history-${history.length + 1}`, actor_name: 'Alex', action: 'commented', field: 'comment', before_value: null, after_value: input.body, created_at: new Date().toISOString() });
       return send(201, { comment });
+    }
+    if (/^\/api\/comments\/[^/]+$/.test(path) && method === 'PATCH') {
+      const comment = comments.find((item) => item.id === path.split('/').at(-1));
+      const before = comment.body;
+      comment.body = request.postDataJSON().body;
+      comment.updated_at = new Date(Date.now() + 10).toISOString();
+      history.push({ id: `history-${history.length + 1}`, actor_name: 'Alex', action: 'comment_updated', field: 'comment', before_value: before, after_value: comment.body, created_at: new Date().toISOString() });
+      return send(200, { comment });
+    }
+    if (/^\/api\/comments\/[^/]+$/.test(path) && method === 'DELETE') {
+      const index = comments.findIndex((item) => item.id === path.split('/').at(-1));
+      comments.splice(index, 1);
+      history.push({ id: `history-${history.length + 1}`, actor_name: 'Alex', action: 'comment_deleted', field: 'comment', before_value: null, after_value: null, created_at: new Date().toISOString() });
+      return send(200, { ok: true });
     }
     if (path === `/api/tasks/${task.id}/history`) return send(200, { history });
     if (path === `/api/tasks/${task.id}/custom-fields` && method === 'GET') {
@@ -120,6 +141,8 @@ async function mockTaskApi(page, {
       return send(200, { activity: [{
         id: 'history-feed-1',
         task_id: task.id,
+        project_id: 'project-1',
+        project_key: 'OPS',
         task_title: task.data.title,
         project_number: 1,
         actor_name: 'Alex',
@@ -263,6 +286,32 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByText('Updated task details')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test(`comment mentions autocomplete and authors can edit or delete comments in ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((initialTheme) => localStorage.setItem('cortex-theme', initialTheme), theme);
+    await mockTaskApi(page);
+    await page.goto('/?task=task-1');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('No comments yet.')).toBeVisible();
+
+    await dialog.locator('#task-comment').fill('Please review @Jo');
+    await dialog.getByRole('listbox', { name: 'Mention suggestions' }).getByRole('option', { name: 'Jordan' }).click();
+    await expect(dialog.locator('#task-comment')).toHaveValue('Please review @Jordan ');
+    await dialog.getByRole('button', { name: 'Post comment' }).click();
+    const comment = dialog.getByTestId('task-comment-comment-1');
+    await expect(comment).toBeVisible();
+    await comment.getByRole('button', { name: 'Edit comment' }).click();
+    await dialog.getByRole('textbox', { name: 'Edit comment' }).fill('Edited mention: @Jordan.');
+    await dialog.getByRole('button', { name: 'Save comment' }).click();
+    await expect(comment).toContainText('(Edited)');
+    await expect(comment.getByText('Edited mention: @Jordan.', { exact: true })).toBeVisible();
+    await axeCheck(page);
+
+    page.once('dialog', (confirmation) => confirmation.accept());
+    await comment.getByRole('button', { name: 'Delete comment' }).click();
+    await expect(dialog.getByText('No comments yet.')).toBeVisible();
+    await axeCheck(page);
   });
 
   test(`custom task fields can be saved without serious axe findings in ${theme} theme`, async ({ page }) => {

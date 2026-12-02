@@ -47,6 +47,7 @@ async function mockApi(page, {
   syncTasks = [taskFixture],
   myTasks = [],
   inboxReminders = [],
+  mentionNotifications = [],
   myTasksStatus = 200,
   inboxStatus = 200,
   myTasksDelay = 0,
@@ -92,6 +93,8 @@ async function mockApi(page, {
       response = inboxStatus === 200
         ? { status: 200, body: { reminders: inboxReminders } }
         : { status: inboxStatus, body: { error: 'Inbox is unavailable.' } };
+    } else if (path === '/api/me/notifications') {
+      response.body = { notifications: mentionNotifications };
     } else if (/^\/api\/tasks\/[^/]+\/position$/.test(path) && route.request().method() === 'PUT') {
       const taskId = path.split('/').at(-2);
       const status = route.request().postDataJSON().status;
@@ -157,11 +160,15 @@ async function mockProjectApi(page, {
   initialTasks = [],
   initialSprints = [],
   taskSearchStatus = 200,
+  activityItems = [],
+  activityStatus = 200,
+  updateTaskAfterPoll = false,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
   const tasks = structuredClone(initialTasks);
   const sprints = structuredClone(initialSprints);
+  let projectTaskListRequests = 0;
   const customFields = project?.customFields || [];
   const fieldViews = [];
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
@@ -183,6 +190,12 @@ async function mockProjectApi(page, {
     }
     if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
     if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
+    if (requestPath === '/api/me/notifications') return send(200, { notifications: [] });
+    if (requestPath === '/api/tasks/activity') {
+      if (activityStatus !== 200) return send(activityStatus, { error: 'Activity is unavailable.' });
+      const selectedProjectId = url.searchParams.get('projectId');
+      return send(200, { activity: selectedProjectId ? activityItems.filter((item) => item.project_id === selectedProjectId) : activityItems });
+    }
     if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'GET') {
       if (listDelay) await new Promise((resolve) => setTimeout(resolve, listDelay));
       if (projectListStatus !== 200) return send(projectListStatus, { error: 'You do not have permission to view these projects.' });
@@ -357,6 +370,10 @@ async function mockProjectApi(page, {
     if (requestPath === `${projectRoot}/tasks` && method === 'GET') {
       const query = url.searchParams.get('q');
       if (query && taskSearchStatus !== 200) return send(taskSearchStatus, { error: 'You do not have permission to search project tasks.' });
+      if (!query) {
+        projectTaskListRequests += 1;
+        if (updateTaskAfterPoll && projectTaskListRequests > 1 && tasks[0]) tasks[0].title = 'Updated by a teammate';
+      }
       const matchingTasks = query
         ? tasks.filter((task) => `${task.number || ''} ${task.title || ''}`.toLowerCase().includes(query.toLowerCase()))
         : tasks;
@@ -787,7 +804,16 @@ for (const theme of ['light', 'dark']) {
     };
     const overdue = { ...task, id: 'overdue-task', title: 'Resolve overdue issue', group: 'overdue', reminder: 'overdue' };
     const dueToday = { ...task, id: 'due-today-task', title: 'Review release', reminder: 'due-today' };
-    await mockApi(page, { myTasks: [task], inboxReminders: [overdue, dueToday], myTasksDelay: 200, inboxDelay: 200 });
+    await mockApi(page, {
+      myTasks: [task],
+      inboxReminders: [overdue, dueToday],
+      mentionNotifications: [{
+        id: 'mention-1', project_id: 'project-1', task_id: task.id, project_key: 'OPS',
+        project_number: 11, task_title: task.title, actor_name: 'Jordan', created_at: new Date().toISOString(),
+      }],
+      myTasksDelay: 200,
+      inboxDelay: 200,
+    });
     await page.goto('/');
     await page.getByRole('button', { name: 'My Tasks' }).click();
     await expect(page.getByText('Loading your tasks…')).toBeVisible();
@@ -801,6 +827,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Resolve overdue issue');
     await expect(page.getByRole('list', { name: 'Due task reminders' })).toContainText('Due today');
+    await expect(page.getByRole('link', { name: /Jordan mentioned you on OPS-11/ })).toHaveAttribute('href', `/?project=project-1&task=${task.id}`);
     await expectNoSeriousAxeViolations(page);
   });
 
@@ -988,7 +1015,64 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('alert')).toContainText('You do not have permission to search project tasks.');
     await expectNoSeriousAxeViolations(page);
   });
+
+  test(`workspace and project activity is contextual and links to tasks in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, {
+      projects: [projectFixture()],
+      activityItems: [{
+        id: 'activity-1',
+        task_id: 'task-1',
+        project_id: 'project-1',
+        project_key: 'OPS',
+        project_name: 'Operations',
+        project_number: 1,
+        task_title: 'Prepare release',
+        actor_name: 'Alex',
+        action: 'updated',
+        field: 'status',
+        before_value: 'todo',
+        after_value: 'doing',
+        created_at: new Date().toISOString(),
+      }],
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Activity' }).click();
+    const taskLink = page.getByRole('link', { name: /OPS-1 · Prepare release/ });
+    await expect(taskLink).toBeVisible();
+    await expect(taskLink).toHaveAttribute('href', '/?project=project-1&task=task-1');
+    await expect(page.getByText('todo → doing')).toBeVisible();
+    await page.getByLabel('Activity scope').selectOption('project-1');
+    await expect(taskLink).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`activity permission failures are explicit in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], activityStatus: 403 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Activity' }).click();
+    await expect(page.getByRole('alert')).toContainText('You do not have permission to view this activity.');
+    await expect(page.getByRole('heading', { name: 'No recent activity' })).toHaveCount(0);
+    await expectNoSeriousAxeViolations(page);
+  });
 }
+
+test('project task changes from another session appear without reloading', async ({ page }) => {
+  await mockProjectApi(page, {
+    projects: [projectFixture()],
+    initialTasks: [{
+      id: 'task-1', number: 'OPS-1', title: 'Original task title', statusName: 'To do',
+      statusId: 'status-todo', status: 'todo', labels: [], subtasks: [],
+    }],
+    updateTaskAfterPoll: true,
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: /OPS Operations/ }).click();
+  await expect(page.getByRole('cell', { name: 'Original task title' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Updated by a teammate' })).toBeVisible({ timeout: 5000 });
+});
 
 test('theme controls switch the page and sidebar even when the OS prefers dark', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });

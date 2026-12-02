@@ -11,6 +11,25 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 const WRITER_ROLES = ['member', 'admin', 'owner'];
 const BOARD_STATUSES = new Set(['todo', 'doing', 'done', 'merged', 'closed']);
 
+function findMentionedMembers(body, members) {
+  const mentions = new Set();
+  for (let index = body.indexOf('@'); index >= 0; index = body.indexOf('@', index + 1)) {
+    const previous = body[index - 1];
+    if (previous && /[\p{L}\p{N}_.+-]/u.test(previous)) continue;
+    const followingText = body.slice(index + 1);
+    const match = members
+      .filter((member) => {
+        const name = member.display_name;
+        if (followingText.slice(0, name.length).toLocaleLowerCase() !== name.toLocaleLowerCase()) return false;
+        const boundary = followingText[name.length];
+        return !boundary || !/[\p{L}\p{N}_]/u.test(boundary);
+      })
+      .sort((left, right) => right.display_name.length - left.display_name.length)[0];
+    if (match) mentions.add(match.id);
+  }
+  return [...mentions];
+}
+
 module.exports = function registerTaskRoutes(app, { pool, requireUser, workspaceMembership }) {
   async function loadScopedTask(req, res, { includeDeleted = false } = {}) {
     const workspaceId = req.get('x-workspace-id') || req.body?.workspaceId || '';
@@ -872,16 +891,29 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
     }
     const membership = await workspaceMembership(pool, workspaceId, req.user.id);
     if (!membership) return res.status(404).json({ error: 'That activity feed was not found.' });
+    const projectId = req.query.projectId === undefined ? null : req.query.projectId;
+    if (projectId !== null) {
+      if (typeof projectId !== 'string' || !UUID_PATTERN.test(projectId)) {
+        return res.status(404).json({ error: 'That activity feed was not found.' });
+      }
+      const project = await pool.query(
+        'SELECT id FROM projects WHERE id=$1 AND workspace_id=$2',
+        [projectId, workspaceId],
+      );
+      if (!project.rowCount) return res.status(404).json({ error: 'That activity feed was not found.' });
+    }
     try {
       const { rows } = await pool.query(
-        `SELECT h.id,h.task_id,d.data->>'title' AS task_title,d.project_number,
+        `SELECT h.id,h.task_id,h.project_id,d.data->>'title' AS task_title,d.project_number,
+                p.project_key,p.name AS project_name,
                 h.actor_name,h.action,h.field,h.before_value,h.after_value,h.created_at
          FROM task_history h
          JOIN docs d ON d.coll='tasks' AND d.id=h.task_id
            AND d.workspace_id=h.workspace_id AND d.project_id=h.project_id
-         WHERE h.workspace_id=$1 AND d.deleted_at IS NULL
+         JOIN projects p ON p.id::text=h.project_id AND p.workspace_id=h.workspace_id
+         WHERE h.workspace_id=$1 AND ($2::text IS NULL OR h.project_id=$2) AND d.deleted_at IS NULL
          ORDER BY h.created_at DESC,h.id DESC LIMIT 50`,
-        [workspaceId],
+        [workspaceId, projectId],
       );
       res.json({ activity: rows });
     } catch (error) {
@@ -921,6 +953,27 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
            RETURNING id,task_id,body,author_id,created_at,updated_at`,
           [task.id, task.workspace_id, task.project_id, req.user.id, body],
         );
+        const workspaceMembers = await client.query(
+          `SELECT u.id,u.display_name
+           FROM workspace_members wm JOIN users u ON u.id=wm.user_id
+           WHERE wm.workspace_id=$1`,
+          [task.workspace_id],
+        );
+        const mentionedIds = findMentionedMembers(body, workspaceMembers.rows);
+        for (const recipientId of mentionedIds) {
+          await client.query(
+            `INSERT INTO task_watchers (task_id,workspace_id,project_id,user_id)
+             VALUES ($1,$2,$3,$4) ON CONFLICT (task_id,user_id) DO NOTHING`,
+            [task.id, task.workspace_id, task.project_id, recipientId],
+          );
+          await client.query(
+            `INSERT INTO task_notifications
+              (workspace_id,project_id,task_id,comment_id,recipient_id,actor_id,notification_type)
+             VALUES ($1,$2,$3,$4,$5,$6,'mention')
+             ON CONFLICT (comment_id,recipient_id) DO NOTHING`,
+            [task.workspace_id, task.project_id, task.id, inserted.rows[0].id, recipientId, req.user.id],
+          );
+        }
         await recordTaskHistory(client, {
           taskId: task.id,
           workspaceId: task.workspace_id,
@@ -961,11 +1014,14 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
         );
         if (!selected.rowCount) return { status: 404 };
         const comment = selected.rows[0];
-        if (comment.author_id !== req.user.id && !['admin', 'owner'].includes(membership.role)) {
+        if (comment.author_id !== req.user.id) {
           return { status: 403 };
         }
         const updated = await client.query(
-          'UPDATE task_comments SET body=$1,updated_at=now() WHERE id=$2 RETURNING id,task_id,body,author_id,created_at,updated_at',
+          `UPDATE task_comments
+           SET body=$1,updated_at=GREATEST(now(),created_at+interval '1 millisecond')
+           WHERE id=$2
+           RETURNING id,task_id,body,author_id,created_at,updated_at`,
           [body, comment.id],
         );
         await recordTaskHistory(client, {

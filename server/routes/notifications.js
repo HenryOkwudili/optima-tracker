@@ -1,5 +1,30 @@
 'use strict';
 module.exports=function registerNotificationRoutes(app,{pool,requireUser}){
+  app.get('/api/me/notifications', requireUser, async (req, res) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT n.id,n.task_id,n.project_id,n.notification_type,n.created_at,n.read_at,
+                d.data->>'title' AS task_title,d.project_number,
+                p.project_key,p.name AS project_name,
+                actor.display_name AS actor_name
+         FROM task_notifications n
+         JOIN workspace_members wm ON wm.workspace_id=n.workspace_id AND wm.user_id=n.recipient_id
+         JOIN docs d ON d.coll=n.coll AND d.id=n.task_id
+           AND d.workspace_id=n.workspace_id AND d.project_id=n.project_id AND d.deleted_at IS NULL
+         JOIN projects p ON p.id::text=n.project_id AND p.workspace_id=n.workspace_id
+         LEFT JOIN users actor ON actor.id=n.actor_id
+         WHERE n.recipient_id=$1
+         ORDER BY n.created_at DESC,n.id DESC
+         LIMIT 50`,
+        [req.user.id],
+      );
+      res.json({ notifications: rows });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not load notifications.' });
+    }
+  });
+
   app.get('/api/notifications/preferences', requireUser, async (req, res) => {
     const { rows } = await pool.query(
       'SELECT email_enabled,digest_minutes FROM notification_preferences WHERE user_id=$1',

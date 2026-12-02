@@ -1,6 +1,7 @@
 # Gap Analysis
 
 Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
+Current ACTUAL totals across 228 requirement rows: 39 Done, 57 Partial, 132 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -105,11 +106,11 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-SRC-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SRC-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SRC-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-COL-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-COL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-COL-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-COL-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-COL-05 | Partial | Partial | Four-second polling exists, but no multi-user event test verifies the requirement. | App.jsx refresh interval |
+| FR-COL-01 | Built | Done | Basic comments and Markdown display existed; author edit, author/Admin delete, and edited markers are implemented. | `comments edit by authors, notify exact mentions, start watching, and scope activity feeds`; `comment mentions autocomplete and authors can edit or delete comments` (light/dark) |
+| FR-COL-02 | Built | Done | Mention autocomplete, exact longest-name matching, persistent notifications, and automatic watching for mentioned members are implemented. | `comments edit by authors, notify exact mentions, start watching, and scope activity feeds`; `comment mentions autocomplete and authors can edit or delete comments` (light/dark) |
+| FR-COL-03 | Built | Partial | Manual watch/unwatch existed and mention recipients now start watching; automatic watch on create/assignment and notifications to watchers for comments/status changes remain incomplete. | Task watch state API test; mention watcher assertions in collaboration API test |
+| FR-COL-04 | Built | Done | Task history existed; workspace and project activity feeds now include actors, actions, context, and task links. | `comments edit by authors, notify exact mentions, start watching, and scope activity feeds`; `workspace and project activity is contextual and links to tasks` (light/dark) |
+| FR-COL-05 | Partial | Done | Four-second synchronization now covers project tasks, comments/history, and activity; a browser test verifies a remote project-task change appears without reload within the five-second assertion window. | `project task changes from another session appear without reloading`; project ActivityPage and TaskDialog refresh intervals |
 | FR-COL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-COL-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-NTF-01 | Built | Partial | Overdue-task popover exists, not event-driven notifications or unread inbox. | Notifications.jsx |

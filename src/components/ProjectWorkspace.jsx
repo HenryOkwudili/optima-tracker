@@ -53,7 +53,7 @@ function readTaskViewPreferences(workspaceId, projectId) {
 export default function ProjectWorkspace({ workspace, userId }) {
   const [projects, setProjects] = useState([]);
   const [members, setMembers] = useState([]);
-  const [projectId, setProjectId] = useState('');
+  const [projectId, setProjectId] = useState(() => new URLSearchParams(window.location.search).get('project') || '');
   const [project, setProject] = useState(null);
   const [projectView, setProjectView] = useState('tasks');
   const [tasks, setTasks] = useState([]);
@@ -62,6 +62,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [taskRefreshError, setTaskRefreshError] = useState('');
   const [error, setError] = useState('');
   const [denied, setDenied] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -275,6 +276,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
       ]);
       setProject(detailResult.project);
       setTasks(taskResult.tasks);
+      setTaskRefreshError('');
       setSavedFieldViews(viewResult.views);
       try {
         const sprintResult = await apiRequest(`${path}/sprints`);
@@ -322,6 +324,43 @@ export default function ProjectWorkspace({ workspace, userId }) {
     if (!projectId || !workspace?.id) return;
     setTaskViewPreferences(readTaskViewPreferences(workspace.id, projectId));
   }, [projectId, workspace?.id]);
+
+  useEffect(() => {
+    if (!selectedProjectPath || detailLoading || projectView !== 'tasks') return undefined;
+    let active = true;
+    let inFlight = false;
+    const refreshTasks = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const result = await apiRequest(`${selectedProjectPath}/tasks`);
+        if (!Array.isArray(result.tasks)) throw new Error('Project tasks could not be refreshed.');
+        if (active) {
+          setTasks(result.tasks);
+          setTaskRefreshError('');
+        }
+      } catch (requestError) {
+        if (active) setTaskRefreshError(requestError.message || 'Project tasks could not be refreshed.');
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(refreshTasks, 4000);
+    document.addEventListener('visibilitychange', refreshTasks);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshTasks);
+    };
+  }, [detailLoading, projectView, selectedProjectPath]);
+
+  useEffect(() => {
+    const linkedTaskId = new URLSearchParams(window.location.search).get('task');
+    if (!linkedTaskId || !tasks.some((task) => task.id === linkedTaskId)) return;
+    const row = document.getElementById(`project-task-${linkedTaskId}`);
+    row?.scrollIntoView({ block: 'center' });
+    row?.focus();
+  }, [projectId, tasks]);
 
   useEffect(() => {
     if (!projectId || taskViewPreferences.projectId !== projectId || !workspace?.id) return;
@@ -685,6 +724,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
           </div>
 
           <section aria-labelledby="project-tasks-title" className={`grid gap-4 ${panel}`}>
+            {taskRefreshError && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" role="alert">{taskRefreshError} <button className="underline" onClick={() => loadProjectDetails(projectId)} type="button">Retry</button></p>}
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="mr-auto text-lg font-semibold" id="project-tasks-title">Tasks</h3>
               <span className="text-sm text-slate-600 dark:text-slate-400">{tasks.length} total</span>
@@ -910,7 +950,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
                     <tbody key={group.value || 'all'}>
                       {(groupBy !== 'none' || groupField) && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-2 py-2 text-left" colSpan={5 + customFields.length}>{groupLabel}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
                       {group.tasks.map((task) => (
-                        <tr className={`border-b border-slate-100 last:border-0 dark:border-[#242a33] ${task.isSubtask ? 'bg-slate-50 dark:bg-[#181c22]' : ''}`} key={task.id}>
+                        <tr className={`border-b border-slate-100 last:border-0 dark:border-[#242a33] ${task.isSubtask ? 'bg-slate-50 dark:bg-[#181c22]' : ''}`} id={task.isSubtask ? undefined : `project-task-${task.id}`} key={task.id} tabIndex={task.isSubtask ? undefined : -1}>
                           <td className="px-2 py-3 font-mono text-xs">{task.number}</td>
                           <td className="px-2 py-3">{task.isSubtask && <span aria-hidden="true" className="mr-1 text-slate-500">↳</span>}{task.title}</td>
                           <td className="px-2 py-3">{task.statusName || task.status}</td>

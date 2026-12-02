@@ -111,7 +111,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
-      task_relations, sprint_task_assignments, project_sprints,
+      task_notifications, task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
@@ -1236,6 +1236,10 @@ test('workspace B receives the same 404 for workspace A data across every implem
   assert.equal(bTask.status, 201);
   const activityB = await api('GET', '/api/tasks/activity', { headers: headersB });
   assert.ok(activityB.json.activity.every((entry) => entry.task_id !== taskA.json.id));
+  const foreignActivity = await api('GET', `/api/tasks/activity?projectId=${legacyProjectId}`, { headers: headersB });
+  const unknownActivity = await api('GET', `/api/tasks/activity?projectId=${crypto.randomUUID()}`, { headers: headersB });
+  assert.equal(foreignActivity.status, 404);
+  assert.deepEqual(foreignActivity.json, unknownActivity.json);
   for (const parentId of [taskA.json.id, 'unknown-parent']) {
     const parentResponse = await api('PATCH', `/api/tasks/${bTask.json.id}`, {
       body: { data: { parentTaskId: parentId } },
@@ -1500,6 +1504,63 @@ test('task comments and deletion enforce roles and workspace-scoped 404s', async
     headers: { Cookie: member.cookie },
   });
   assert.equal(ownDelete.status, 200);
+});
+
+test('comments edit by authors, notify exact mentions, start watching, and scope activity feeds', async () => {
+  const fixture = await createProjectFixture('Collaboration module');
+  const projectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Mention target');
+  const shortName = await addWorkspaceRole(fixture.workspaceId, 'member', 'mention-short');
+  const fullName = await addWorkspaceRole(fixture.workspaceId, 'member', 'mention-full');
+  const admin = await addWorkspaceRole(fixture.workspaceId, 'admin', 'mention-admin');
+  await pool.query('UPDATE users SET display_name=$1 WHERE id=$2', ['Sam', shortName.id]);
+  await pool.query('UPDATE users SET display_name=$1 WHERE id=$2', ['Sam Smith', fullName.id]);
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+
+  const comment = await api('POST', `/api/tasks/${taskRecord.id}/comments`, {
+    body: { body: 'Please review this with @Sam Smith.' },
+    headers,
+  });
+  assert.equal(comment.status, 201);
+  const watchers = await pool.query(
+    'SELECT user_id FROM task_watchers WHERE task_id=$1',
+    [taskRecord.id],
+  );
+  assert.ok(watchers.rows.some((row) => row.user_id === fullName.id));
+  assert.ok(!watchers.rows.some((row) => row.user_id === shortName.id));
+
+  const fullNameNotifications = await api('GET', '/api/me/notifications', {
+    headers: { Cookie: fullName.cookie },
+  });
+  assert.equal(fullNameNotifications.status, 200);
+  assert.equal(fullNameNotifications.json.notifications[0].task_id, taskRecord.id);
+  const shortNameNotifications = await api('GET', '/api/me/notifications', {
+    headers: { Cookie: shortName.cookie },
+  });
+  assert.deepEqual(shortNameNotifications.json.notifications, []);
+
+  const deniedEdit = await api('PATCH', `/api/comments/${comment.json.comment.id}`, {
+    body: { body: 'Admin cannot edit another author comment.' },
+    headers: { Cookie: admin.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(deniedEdit.status, 403);
+  const edited = await api('PATCH', `/api/comments/${comment.json.comment.id}`, {
+    body: { body: 'Updated **by author**.' },
+    headers,
+  });
+  assert.equal(edited.status, 200);
+  assert.ok(new Date(edited.json.comment.updated_at) > new Date(edited.json.comment.created_at));
+  assert.equal((await api('DELETE', `/api/comments/${comment.json.comment.id}`, {
+    headers: { Cookie: admin.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  })).status, 200);
+
+  const projectActivity = await api('GET', `/api/tasks/activity?projectId=${fixture.project.id}`, {
+    headers,
+  });
+  assert.equal(projectActivity.status, 200);
+  assert.ok(projectActivity.json.activity.every((entry) => entry.project_id === fixture.project.id));
+  assert.ok(projectActivity.json.activity.some((entry) => entry.task_id === taskRecord.id));
+  assert.equal((await api('GET', `/api/tasks/activity?projectId=${crypto.randomUUID()}`, { headers })).status, 404);
 });
 
 test('subtasks support status, workspace-member assignees, progress rollup, and scoped access', async () => {

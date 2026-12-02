@@ -3,6 +3,7 @@ import { apiRequest } from '../api.js';
 
 export default function InboxPage() {
   const [reminders, setReminders] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [denied, setDenied] = useState(false);
@@ -12,9 +13,15 @@ export default function InboxPage() {
     setError('');
     setDenied(false);
     try {
-      const result = await apiRequest('/api/me/inbox');
-      if (!Array.isArray(result.reminders)) throw new Error('Inbox reminders could not be loaded.');
-      setReminders(result.reminders);
+      const [inboxResult, notificationResult] = await Promise.all([
+        apiRequest('/api/me/inbox'),
+        apiRequest('/api/me/notifications'),
+      ]);
+      if (!Array.isArray(inboxResult.reminders) || !Array.isArray(notificationResult.notifications)) {
+        throw new Error('Your inbox could not be loaded.');
+      }
+      setReminders(inboxResult.reminders);
+      setNotifications(notificationResult.notifications);
     } catch (requestError) {
       setError(requestError.message || 'Inbox reminders could not be loaded.');
       setDenied(requestError.status === 403);
@@ -30,7 +37,7 @@ export default function InboxPage() {
   return (
     <div className="grid min-h-full content-start gap-5 p-5 lg:p-8">
       <header>
-        <p className="text-sm text-slate-600 dark:text-slate-400">Due dates, checked when you open this page</p>
+        <p className="text-sm text-slate-600 dark:text-slate-400">Mentions and due-date reminders</p>
         <h1 className="text-2xl font-semibold">Inbox</h1>
       </header>
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" role="alert">
@@ -39,11 +46,27 @@ export default function InboxPage() {
       </div>}
       {loading
         ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600 dark:border-[#242a33] dark:bg-[#14171c] dark:text-slate-400" role="status">Loading inbox…</p>
-        : reminders.length === 0
-          ? <section className="grid min-h-48 place-items-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-[#343b47] dark:bg-[#14171c]">
-            <div><h2 className="font-semibold">You are all caught up</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Overdue and due-today tasks assigned to you will appear here.</p></div>
+        : <div className="grid gap-5">
+          <section aria-labelledby="mention-notifications-title" className="grid gap-2">
+            <h2 className="text-lg font-semibold" id="mention-notifications-title">Mentions</h2>
+            {notifications.length
+              ? <ul aria-label="Mention notifications" className="grid gap-2">
+                {notifications.map((item) => (
+                  <li className="rounded-xl border border-slate-200 bg-white p-4 dark:border-[#242a33] dark:bg-[#14171c]" key={item.id}>
+                    <a className="font-medium text-blue-700 underline dark:text-blue-300" href={`/?project=${encodeURIComponent(item.project_id)}&task=${encodeURIComponent(item.task_id)}`}>
+                      {item.actor_name || 'A teammate'} mentioned you on {item.project_key}-{item.project_number} · {item.task_title}
+                    </a>
+                    <time className="mt-1 block text-xs text-slate-600 dark:text-slate-400">{new Date(item.created_at).toLocaleString()}</time>
+                  </li>
+                ))}
+              </ul>
+              : reminders.length
+                ? <p className="text-sm text-slate-600 dark:text-slate-400">No new mentions.</p>
+                : <div><h3 className="font-semibold">You are all caught up</h3><p className="mt-1 text-sm text-slate-600 dark:text-slate-400">No mentions or due-today reminders.</p></div>}
           </section>
-          : <ul aria-label="Due task reminders" className="grid gap-2">
+          {reminders.length > 0 && <section aria-labelledby="due-reminders-title" className="grid gap-2">
+            <h2 className="text-lg font-semibold" id="due-reminders-title">Due task reminders</h2>
+            <ul aria-label="Due task reminders" className="grid gap-2">
             {reminders.map((task) => (
               <li className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-[#242a33] dark:bg-[#14171c]" key={`${task.workspaceId}:${task.id}`}>
                 <span aria-hidden="true" className={`size-2 rounded-full ${task.reminder === 'overdue' ? 'bg-red-500' : 'bg-amber-500'}`} />
@@ -56,7 +79,9 @@ export default function InboxPage() {
                 </span>
               </li>
             ))}
-          </ul>}
+            </ul>
+          </section>}
+        </div>}
     </div>
   );
 }

@@ -44,6 +44,7 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
           {[
             ['tracker', 'Daily tracker'],
             ['projects', 'Projects'],
+            ['activity', 'Activity'],
             ['my-tasks', 'My Tasks'],
             ['inbox', 'Inbox'],
           ].map(([value, label]) => (
@@ -55,7 +56,7 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
               title={collapsed ? label : undefined}
               type="button"
             >
-              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded bg-slate-700 text-xs">{({ tracker: 'T', projects: 'P', 'my-tasks': 'M', inbox: 'I' })[value]}</span>
+              <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded bg-slate-700 text-xs">{({ tracker: 'T', projects: 'P', activity: 'A', 'my-tasks': 'M', inbox: 'I' })[value]}</span>
               {!collapsed && label}
             </button>
           ))}

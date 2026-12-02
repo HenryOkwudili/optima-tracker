@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../api.js';
 import Icon from './Icon.jsx';
 import MarkdownContent from './MarkdownContent.jsx';
@@ -12,7 +12,18 @@ const blankTask = (status = 'todo', day = toDateInput()) => ({
   estimateMinutes: '', storyPoints: '',
 });
 
-export default function TaskDialog({ task, workstreams, owners, members, labels, canWrite, defaultDay, workspaceId, onClose, onSave, onDelete, onToggleWatch, onDataChanged, saving, optionsLoading }) {
+async function loadTaskCollaboration(taskId, workspaceId) {
+  const [commentResult, historyResult] = await Promise.all([
+    apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/comments`, { workspaceId }),
+    apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/history`, { workspaceId }),
+  ]);
+  if (!Array.isArray(commentResult.comments) || !Array.isArray(historyResult.history)) {
+    throw new Error('Task comments and history could not be loaded.');
+  }
+  return { comments: commentResult.comments, history: historyResult.history };
+}
+
+export default function TaskDialog({ task, workstreams, owners, members, labels, canWrite, currentUserId, workspaceRole, defaultDay, workspaceId, onClose, onSave, onDelete, onToggleWatch, onDataChanged, saving, optionsLoading }) {
   const [form, setForm] = useState(() => task ? { ...blankTask(task.status, defaultDay), ...task } : blankTask('todo', defaultDay));
   const [error, setError] = useState('');
   const [panelError, setPanelError] = useState('');
@@ -21,6 +32,10 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
   const [history, setHistory] = useState([]);
   const [commentText, setCommentText] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [editingCommentId, setEditingCommentId] = useState('');
+  const [editCommentText, setEditCommentText] = useState('');
+  const [mentionQuery, setMentionQuery] = useState(null);
+  const commentInput = useRef(null);
   const [watching, setWatching] = useState(Boolean(task?.watching));
   const [copied, setCopied] = useState(false);
   const isNew = !task?.id;
@@ -48,33 +63,50 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
       return;
     }
     let active = true;
-    setPanelLoading(true);
-    setPanelError('');
-    Promise.all([
-      apiRequest(`/api/tasks/${encodeURIComponent(task.id)}/comments`, { workspaceId }),
-      apiRequest(`/api/tasks/${encodeURIComponent(task.id)}/history`, { workspaceId }),
-    ]).then(([commentResult, historyResult]) => {
-      if (!active) return;
-      if (!Array.isArray(commentResult.comments) || !Array.isArray(historyResult.history)) {
-        throw new Error('Task comments and history could not be loaded.');
+    let loading = false;
+    const refresh = async (initial = false) => {
+      if (loading) return;
+      loading = true;
+      if (initial) setPanelLoading(true);
+      try {
+        const result = await loadTaskCollaboration(task.id, workspaceId);
+        if (active) {
+          setComments(result.comments);
+          setHistory(result.history);
+          setPanelError('');
+        }
+      } catch (loadError) {
+        if (active) setPanelError(loadError.message);
+      } finally {
+        loading = false;
+        if (active && initial) setPanelLoading(false);
       }
-      setComments(commentResult.comments);
-      setHistory(historyResult.history);
-    }).catch((loadError) => {
-      if (active) setPanelError(loadError.message);
-    }).finally(() => {
-      if (active) setPanelLoading(false);
-    });
-    return () => { active = false; };
+    };
+    refresh(true);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [task?.id, workspaceId]);
 
   useEffect(() => {
     setForm(task ? { ...blankTask(task.status, defaultDay), ...task } : blankTask('todo', defaultDay));
     setWatching(Boolean(task?.watching));
+    setEditingCommentId('');
+    setMentionQuery(null);
   }, [task?.id, defaultDay]);
 
   function change(field, value) {
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  async function reloadCollaboration() {
+    const result = await loadTaskCollaboration(task.id, workspaceId);
+    setComments(result.comments);
+    setHistory(result.history);
   }
 
   async function submit(event) {
@@ -113,16 +145,74 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
         body: { body },
         workspaceId,
       });
-      const [commentResult, historyResult] = await Promise.all([
-        apiRequest(`/api/tasks/${encodeURIComponent(task.id)}/comments`, { workspaceId }),
-        apiRequest(`/api/tasks/${encodeURIComponent(task.id)}/history`, { workspaceId }),
-      ]);
-      if (!Array.isArray(commentResult.comments) || !Array.isArray(historyResult.history)) {
-        throw new Error('Task comments and history could not be loaded.');
-      }
-      setComments(commentResult.comments);
-      setHistory(historyResult.history);
+      await reloadCollaboration();
+      await onDataChanged?.();
       setCommentText('');
+      setMentionQuery(null);
+    } catch (requestError) {
+      setPanelError(requestError.message);
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  function updateMentionQuery(event) {
+    const { value, selectionStart } = event.target;
+    setCommentText(value);
+    const match = value.slice(0, selectionStart).match(/(?:^|[\s([{])@([^\s@]*)$/u);
+    setMentionQuery(match ? match[1] : null);
+  }
+
+  function insertMention(member) {
+    const input = commentInput.current;
+    if (!input) return;
+    const cursor = input.selectionStart;
+    const before = commentText.slice(0, cursor);
+    const match = before.match(/(?:^|[\s([{])@([^\s@]*)$/u);
+    if (!match) return;
+    const mentionStart = cursor - match[1].length - 1;
+    const next = `${commentText.slice(0, mentionStart)}@${member.displayName} ${commentText.slice(cursor)}`;
+    setCommentText(next);
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      input.focus();
+      const nextCursor = mentionStart + member.displayName.length + 2;
+      input.setSelectionRange(nextCursor, nextCursor);
+    });
+  }
+
+  async function saveCommentEdit(commentId) {
+    if (!editCommentText.trim() || commentBusy) return;
+    setCommentBusy(true);
+    setPanelError('');
+    try {
+      await apiRequest(`/api/comments/${encodeURIComponent(commentId)}`, {
+        method: 'PATCH',
+        body: { body: editCommentText.trim() },
+        workspaceId,
+      });
+      await reloadCollaboration();
+      await onDataChanged?.();
+      setEditingCommentId('');
+      setEditCommentText('');
+    } catch (requestError) {
+      setPanelError(requestError.message);
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  async function deleteComment(commentId) {
+    if (commentBusy || !window.confirm('Delete this comment?')) return;
+    setCommentBusy(true);
+    setPanelError('');
+    try {
+      await apiRequest(`/api/comments/${encodeURIComponent(commentId)}`, {
+        method: 'DELETE',
+        workspaceId,
+      });
+      await reloadCollaboration();
+      await onDataChanged?.();
     } catch (requestError) {
       setPanelError(requestError.message);
     } finally {
@@ -248,13 +338,46 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
                 <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Comments</h3>
                 {panelLoading && <p className="mt-2 text-sm text-slate-500" role="status">Loading comments and history…</p>}
                 {panelError && <p className="mt-2 text-sm text-red-700 dark:text-red-300" role="alert">{panelError}</p>}
-                {!panelLoading && !panelError && comments.length === 0 && <p className="mt-2 text-sm text-slate-500">No comments yet.</p>}
+                {!panelLoading && !panelError && comments.length === 0 && <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No comments yet.</p>}
                 <div className="mt-2 grid gap-3">
-                  {comments.map((comment) => <article className="rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]" key={comment.id}><p className="mb-2 text-xs text-slate-600 dark:text-slate-400">{comment.author_name}</p><MarkdownContent>{comment.body}</MarkdownContent></article>)}
+                  {comments.map((comment) => {
+                    const canEdit = comment.author_id === currentUserId;
+                    const canDelete = canEdit || ['admin', 'owner'].includes(workspaceRole);
+                    const edited = new Date(comment.updated_at).getTime() > new Date(comment.created_at).getTime();
+                    return <article className="rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]" data-testid={`task-comment-${comment.id}`} key={comment.id}>
+                      <div className="mb-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                        <span className="font-medium">{comment.author_name}</span>
+                        {edited && <span aria-label="Edited comment">(Edited)</span>}
+                      </div>
+                      {editingCommentId === comment.id ? (
+                        <div className="grid gap-2">
+                          <label className="sr-only" htmlFor={`edit-comment-${comment.id}`}>Edit comment</label>
+                          <textarea className="min-h-20 rounded-lg border border-slate-200 bg-white p-3 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" id={`edit-comment-${comment.id}`} maxLength={5000} onChange={(event) => setEditCommentText(event.target.value)} value={editCommentText} />
+                          <div className="flex justify-end gap-2">
+                            <button className="rounded px-2 py-1 text-xs" onClick={() => setEditingCommentId('')} type="button">Cancel edit</button>
+                            <button className="rounded bg-[#86bc25] px-2 py-1 text-xs font-semibold text-slate-950 disabled:opacity-50" disabled={!editCommentText.trim() || commentBusy} onClick={() => saveCommentEdit(comment.id)} type="button">{commentBusy ? 'Saving…' : 'Save comment'}</button>
+                          </div>
+                        </div>
+                      ) : <MarkdownContent>{comment.body}</MarkdownContent>}
+                      {editingCommentId !== comment.id && (canEdit || canDelete) && <div className="mt-2 flex justify-end gap-2">
+                        {canEdit && <button className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-[#242a33]" disabled={commentBusy} onClick={() => { setEditingCommentId(comment.id); setEditCommentText(comment.body); }} type="button">Edit comment</button>}
+                        {canDelete && <button className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30" disabled={commentBusy} onClick={() => deleteComment(comment.id)} type="button">Delete comment</button>}
+                      </div>}
+                    </article>;
+                  })}
                 </div>
                 {canWrite && <div className="mt-3 grid gap-2">
                   <label className="text-xs font-medium text-slate-600 dark:text-slate-300" htmlFor="task-comment">Add a comment</label>
-                  <textarea className="min-h-20 rounded-lg border border-slate-200 bg-transparent p-3 text-sm dark:border-[#343b47] dark:text-slate-100" id="task-comment" maxLength={5000} onChange={(event) => setCommentText(event.target.value)} value={commentText} />
+                  <div className="relative">
+                    <textarea className="min-h-20 w-full rounded-lg border border-slate-200 bg-transparent p-3 text-sm dark:border-[#343b47] dark:text-slate-100" id="task-comment" maxLength={5000} onChange={updateMentionQuery} ref={commentInput} value={commentText} />
+                    {mentionQuery !== null && members.some((member) => member.displayName.toLocaleLowerCase().startsWith(mentionQuery.toLocaleLowerCase())) && (
+                      <div aria-label="Mention suggestions" className="absolute bottom-1 left-1 z-10 grid max-h-40 w-64 overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-[#343b47] dark:bg-[#14171c]" role="listbox">
+                        {members.filter((member) => member.displayName.toLocaleLowerCase().startsWith(mentionQuery.toLocaleLowerCase())).map((member) => (
+                          <button aria-selected="false" className="rounded px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-[#242a33]" key={member.id} onMouseDown={(event) => event.preventDefault()} onClick={() => insertMention(member)} role="option" type="button">{member.displayName}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <div className="flex justify-end"><button className="rounded-lg bg-[#86bc25] px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50" disabled={!commentText.trim() || commentBusy} onClick={addComment} type="button">{commentBusy ? 'Posting…' : 'Post comment'}</button></div>
                 </div>}
               </div>
