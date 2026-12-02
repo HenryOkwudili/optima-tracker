@@ -21,7 +21,8 @@
 - Current after RPT Must work: 45 Done, 58 Partial, 125 Missing, 0 Divergent (228 rows). FR-RPT-01/03 are Done; home report totals reconcile with My Tasks, and shared dashboards are read-only to other workspace members.
 - Current after IMP Must work: 47 Done, 57 Partial, 124 Missing, 0 Divergent (228 rows). FR-IMP-01/03 are Done; FR-IMP-02 is Partial because the original close-out source dataset and claimable-placeholder member flow are absent.
 - Current after INT Must work: 49 Done, 61 Partial, 118 Missing, 0 Divergent (228 rows). FR-INT-01/02 are Partial; BRL-17 and T-19 are Done; BRL-25 and T-15 are Partial.
-- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. Current validation has 45 `node:test` cases, 88 Playwright cases and 110 axe scans; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
+- Current after AUTO Must work: 50 Done, 65 Partial, 113 Missing, 0 Divergent (228 rows). FR-AUTO-01/02 are Partial and FR-AUTO-03 is Done; FR-AUTO-04..06 remain Missing.
+- At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. Current validation has 46 `node:test` cases, 94 Playwright cases and 116 axe scans; BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
 ## Phase 1
@@ -74,6 +75,12 @@
 - Browser integration coverage: `workspace integrations create tokens and webhooks with one-time secret states`, `workspace integration loading failures can be retried`, and `workspace viewers can create personal tokens but cannot manage webhooks` pass in light and dark themes; all six scans pass with no serious/critical findings. Current axe total is 110.
 - FR-INT-01 remains Partial because the OpenAPI inventory is not exhaustive, pagination cursors use offsets rather than stable keysets, and the six-month deprecation/breaking-version policy is absent. FR-INT-02 remains Partial because endpoint owners are not notified when delivery pauses and member add/remove events are not all emitted.
 - `WEBHOOK_ENCRYPTION_KEY` must be configured as a base64-encoded 32-byte value to create webhook signing secrets; this is documented in README. Delivery URLs are HTTPS-only, private IP destinations are rejected after DNS resolution, and the resolved public address is pinned for each delivery.
+
+## AUTO Must module
+- FR-AUTO-03 is Done. FR-AUTO-01 is Partial because due-date scheduling and several specified conditions/actions are absent; FR-AUTO-02 is Partial because templates and workspace-scoped management are absent. FR-AUTO-04..06 remain Missing.
+- Rules are project-scoped and Admin/Owner-managed. Task-created/imported, task-history field changes and comments enqueue durable jobs; the worker applies status, priority or due-date actions, records automation-attributed history and audit entries, and logs success/failure/skips. It enforces 50 rules per project, 100 runs per rule/minute, chain depth 5, and 30-day run-log retention.
+- `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits` covers test-before-save without mutation, worker success within the 10-second threshold, Viewer denial, cross-workspace/unknown project 404 equivalence, loop suppression, rate limiting, failure reasons and log retention.
+- Browser/axe coverage: `project automation rules can be tested, created, paused and audited`, `project automation loading errors are retryable`, and `project viewers can read but cannot change automation rules` pass in light and dark themes; all six axe scans pass without serious/critical findings. `npm test`: 46 passed; `npm run test:e2e`: 94 passed; `npm run build`: PASS.
 
 ## Server structure refactor
 - Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.

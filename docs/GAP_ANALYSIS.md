@@ -1,7 +1,7 @@
 # Gap Analysis
 
 Recomputed after INT Must implementation from the current `feature/brd-conformance` tree. A requirement is **Done** only when its implementation, user-facing states, permission behavior, and named automated test meet the acceptance gate.
-Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Missing, 0 Divergent.
+Current ACTUAL totals across 228 requirement rows: 50 Done, 65 Partial, 113 Missing, 0 Divergent.
 
 ## Functional requirements (171 rows from requirements.csv)
 
@@ -140,9 +140,9 @@ Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Miss
 | FR-IMP-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-IMP-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-IMP-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUTO-01 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUTO-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-AUTO-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-AUTO-01 | Planned | Partial | Project rules support task-created, task-field-changed and comment triggers, simple conditions, test-before-save, and status/priority/due-date actions. Due-date scheduling and several specified conditions/actions (labels, assignees, subtasks, notifications, webhooks, nested groups) remain absent. | `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits`; `project automation rules can be tested, created, paused and audited` (light/dark) |
+| FR-AUTO-02 | Planned | Partial | Project-scoped rules can be enabled/disabled; templates and workspace-scoped management are absent. | `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits`; automation browser tests |
+| FR-AUTO-03 | Planned | Done | Run records capture success, failure, skipped/rate-limited outcomes and reasons; per-rule execution is capped at 100/minute, chains stop at depth five, and run logs are purged after 30 days. | `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits` |
 | FR-AUTO-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUTO-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUTO-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -204,10 +204,10 @@ Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Miss
 | BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
 | BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
 | BRL-21 | Missing | No all-or-nothing bulk API. | No named rule-complete acceptance test |
-| BRL-22 | Missing | No cursor pagination. | No named rule-complete acceptance test |
+| BRL-22 | Partial | Public API collections expose offset-based cursors, but pagination is not stable keyset pagination. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` |
 | BRL-23 | Partial | All implemented task/sync and project routes require workspace membership; invitation, link and general saved-view resources remain absent. Attachments, field values and project field views are workspace-scoped. | `tracker data and writes require sign-in and a workspace`; `workspace B receives the same 404 for workspace A data across every implemented route`; `task attachments enforce upload limits, safe download headers, and workspace isolation`; `custom fields validate task values, clean removed choices, and enforce workspace roles` |
 | BRL-24 | Partial | Workspace soft-delete and owner restore exist; purge scheduling and deadlines do not. | No named rule-complete acceptance test |
-| BRL-25 | Partial | The 600/min token limit, CSV 20 MB/50,000-row limits and five-level subtask limit are implemented; other listed limits remain absent or unverified. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation`; CSV import and subtask tests |
+| BRL-25 | Partial | The 600/min token limit, CSV 20 MB/50,000-row limits, 50 rules/project and five-level subtask limit are implemented; other listed limits remain absent or unverified. | `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation`; `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits`; CSV import and subtask tests |
 | BRL-26 | Missing | No policy model that can tighten defaults. | No named rule-complete acceptance test |
 
 ## Non-functional requirements
@@ -215,11 +215,11 @@ Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Miss
 | ID | ACTUAL status | Evidence and gap | Test evidence |
 |---|---|---|---|
 | NFR-PERF | Partial | A 20,000-task `/api/sync` benchmark measured 170.44 ms once; the 10,000-task first-page browser render is under one second. Production-load p95 and full browser interaction performance remain unverified. | `scripts/benchmark-tasks.js`; `a 10,000-task tracker renders its first 100 rows in under one second` |
-| NFR-SCALE | Missing | No load test or shared distributed rate/session store. | No qualifying named acceptance test |
+| NFR-SCALE | Partial | Persistent PostgreSQL-backed job and rate-limit stores support multiple workers; throughput/load testing remains absent. | `automation rules run task actions, enforce permissions and scope, and guard loops and rate limits`; `public API tokens enforce workspace/project scopes, idempotency, rate headers, and immediate revocation` |
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog and sprint lifecycle, My Tasks/Inbox, task dialog, activity feed, custom fields, project screens, SRC project-task filters/grouping and INT integration controls in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (110 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog and sprint lifecycle, My Tasks/Inbox, task dialog, activity feed, custom fields, project screens, SRC project-task filters/grouping, INT integration controls and AUTO rules in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (116 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -255,13 +255,13 @@ Current ACTUAL totals across 228 requirement rows: 49 Done, 61 Partial, 118 Miss
 
 | Status | Count |
 |---|---:|
-| Done | 49 |
-| Partial | 61 |
-| Missing | 118 |
+| Done | 50 |
+| Partial | 65 |
+| Missing | 113 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **49 of 228** overall; BRD labels are retained per row but not treated as evidence.
+The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **50 of 228** overall; BRD labels are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 

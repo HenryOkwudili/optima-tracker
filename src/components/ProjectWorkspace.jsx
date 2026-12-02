@@ -4,6 +4,7 @@ import { isFinished, shiftDate, toDateInput } from '../utils.js';
 import ProjectBacklog from './ProjectBacklog.jsx';
 import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
 import ProjectImportExport from './ProjectImportExport.jsx';
+import WorkspaceAutomations from './WorkspaceAutomations.jsx';
 import WorkspaceIntegrations from './WorkspaceIntegrations.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 import {
@@ -736,6 +737,7 @@ export default function ProjectWorkspace({ workspace, userId }) {
           </div>
 
           <WorkspaceIntegrations project={project} workspace={workspace} />
+          <WorkspaceAutomations project={project} tasks={tasks} workspace={workspace} />
 
           <section aria-labelledby="project-tasks-title" className={`grid gap-4 ${panel}`}>
             {taskRefreshError && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" role="alert">{taskRefreshError} <button className="underline" onClick={() => loadProjectDetails(projectId)} type="button">Retry</button></p>}

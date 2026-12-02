@@ -16,6 +16,8 @@ const {
   purgeExpiredTrash,
   emitDomainEvent,
   claimNextJob,
+  processNextAutomation,
+  purgeOldAutomationRuns,
   recordAuditEvent,
 } = require('../server');
 
@@ -152,7 +154,7 @@ test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
   await pool.query(`
     DROP TABLE IF EXISTS
-      webhook_delivery_attempts, webhook_deliveries, webhook_endpoints,
+      automation_runs, automation_rules, webhook_delivery_attempts, webhook_deliveries, webhook_endpoints,
       api_idempotency_keys, api_token_rate_limits, api_tokens,
       domain_event_sequences, project_import_runs, audit_log, jobs, domain_outbox,
       domain_events, notification_preferences,
@@ -483,7 +485,9 @@ test('foundation event outbox, job queue and append-only audit operate transacti
     client.release();
   }
 
-  const outbox = await pool.query('SELECT state FROM domain_outbox');
+  const outbox = await pool.query(
+    "SELECT state FROM domain_outbox WHERE unique_key='task-1-created'",
+  );
   assert.equal(outbox.rows.length, 1);
   const job = await claimNextJob(pool, 'qa-worker');
   assert.equal(job.job_type, 'test-job');
@@ -1108,6 +1112,12 @@ test('CSV import previews, dry-runs, batches, and safely undoes project tasks', 
     assert.equal(taskList.json.tasks[0].sprintId, sprint.json.sprint.id);
     assert.deepEqual(taskList.json.tasks[0].labels.map((item) => item.name), ['Urgent']);
     assert.equal(taskList.json.tasks[0].customFieldValues[field.json.field.id], 'Wave 1');
+    const importedTaskEvent = await pool.query(
+      `SELECT payload FROM domain_events
+       WHERE event_type='task.created' AND aggregate_id=$1`,
+      [taskList.json.tasks[0].id],
+    );
+    assert.equal(importedTaskEvent.rows[0].payload.source, 'import');
 
     await pool.query(
       "UPDATE docs SET updated_at=now()+interval '1 second' WHERE import_id=$1 AND coll='tasks' AND data->>'title'='Imported task 1'",
@@ -1523,6 +1533,163 @@ test('webhook endpoints sign events, record retries, pause after failure, and su
   });
   assert.equal(foreign.status, 404);
   assert.deepEqual(missing.json, foreign.json);
+});
+
+test('automation rules run task actions, enforce permissions and scope, and guard loops and rate limits', async () => {
+  const fixture = await createProjectFixture('Automation rules');
+  const root = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}/automation-rules`;
+  const definition = {
+    name: 'Start new tasks',
+    triggerEvent: 'task.created',
+    conditions: [{ field: 'status', operator: 'equals', value: 'todo' }],
+    action: { type: 'set_status', value: 'doing' },
+  };
+  const seed = await createProjectTask(fixture, fixture.project, 'Rule preview task');
+  const created = await api('POST', root, {
+    body: definition,
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(created.status, 201);
+  const ruleId = created.json.rule.id;
+
+  const preview = await api('POST', `${root}/test`, {
+    body: { ...definition, taskId: seed.id },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.json.matched, true);
+  assert.deepEqual(preview.json.wouldDo, { field: 'status', value: 'doing' });
+  assert.equal((await pool.query("SELECT data->>'status' AS status FROM docs WHERE id=$1", [seed.id])).rows[0].status, 'todo');
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'automation-viewer');
+  const denied = await api('POST', root, {
+    body: { ...definition, name: 'Denied rule' },
+    headers: { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(denied.status, 403);
+
+  const foreignWorkspace = await createProjectFixture('Foreign automation');
+  const foreignMember = await addWorkspaceRole(foreignWorkspace.workspaceId, 'member', 'automation-outsider');
+  const foreign = await api('GET', root, {
+    headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreignWorkspace.workspaceId },
+  });
+  const unknown = await api(
+    'GET',
+    `/api/workspaces/${fixture.workspaceId}/projects/00000000-0000-4000-8000-000000000000/automation-rules`,
+    { headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreignWorkspace.workspaceId } },
+  );
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(unknown.json, foreign.json);
+
+  const task = await createProjectTask(fixture, fixture.project, 'Rule execution task');
+  const queued = await pool.query(
+    `SELECT id,payload FROM jobs
+     WHERE job_type='automation.execute' AND payload->>'ruleId'=$1
+       AND payload->>'eventId' IN (
+         SELECT id::text FROM domain_events WHERE aggregate_id=$2 AND event_type='task.created'
+       )`,
+    [ruleId, task.id],
+  );
+  assert.equal(queued.rowCount, 1);
+  const executionStarted = Date.now();
+  assert.equal(await processNextAutomation(pool, 'automation-test'), true);
+  assert.ok(Date.now() - executionStarted < 10000);
+  const changedTask = await pool.query(
+    "SELECT data->>'status' AS status FROM docs WHERE coll='tasks' AND id=$1",
+    [task.id],
+  );
+  assert.equal(changedTask.rows[0].status, 'doing');
+  const runLog = await api('GET', `${root}/${ruleId}/runs`, {
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(runLog.status, 200);
+  assert.equal(runLog.json.runs[0].status, 'success');
+  await api('PATCH', `${root}/${ruleId}`, {
+    body: { enabled: false },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+
+  const failedRule = await api('POST', root, {
+    body: {
+      ...definition,
+      name: 'Failure logging rule',
+      action: { type: 'set_priority', value: 'high' },
+    },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(failedRule.status, 201);
+  await pool.query(
+    "UPDATE automation_rules SET action='{\"type\":\"unsupported\"}'::jsonb WHERE id=$1",
+    [failedRule.json.rule.id],
+  );
+  const failedTask = await createProjectTask(fixture, fixture.project, 'Failed automation task');
+  await assert.rejects(processNextAutomation(pool, 'automation-test'), /not supported/);
+  const failedRun = await pool.query(
+    `SELECT status,reason FROM automation_runs
+     WHERE rule_id=$1 AND event_id=(SELECT id FROM domain_events WHERE aggregate_id=$2 AND event_type='task.created')`,
+    [failedRule.json.rule.id, failedTask.id],
+  );
+  assert.equal(failedRun.rows[0].status, 'failed');
+  assert.match(failedRun.rows[0].reason, /not supported/);
+  await api('PATCH', `${root}/${failedRule.json.rule.id}`, {
+    body: { enabled: false },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  await pool.query(
+    `UPDATE jobs SET state='completed'
+     WHERE job_type='automation.execute' AND payload->>'ruleId'=$1`,
+    [failedRule.json.rule.id],
+  );
+
+  const rateRule = await api('POST', root, {
+    body: { ...definition, name: 'Rate limited rule' },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(rateRule.status, 201);
+
+  const loopEvent = await pool.query(
+    `INSERT INTO domain_events (workspace_id,event_type,aggregate_type,aggregate_id,payload)
+     VALUES ($1,'task.created','task',$2,'{"automationChainDepth":5}'::jsonb) RETURNING id`,
+    [fixture.workspaceId, task.id],
+  );
+  const loopJob = await pool.query(
+    `SELECT id FROM jobs
+     WHERE job_type='automation.execute' AND payload->>'eventId'=$1`,
+    [String(loopEvent.rows[0].id)],
+  );
+  assert.equal(loopJob.rowCount, 0);
+
+  const fillerEvents = await pool.query(
+    `INSERT INTO domain_events (workspace_id,event_type,aggregate_type,aggregate_id,payload)
+     SELECT $1,'automation.test','test','rate-limit-'||n,'{}'::jsonb
+     FROM generate_series(1,100) n RETURNING id`,
+    [fixture.workspaceId],
+  );
+  const oldRunEvent = await pool.query(
+    `INSERT INTO domain_events (workspace_id,event_type,aggregate_type,aggregate_id,payload)
+     VALUES ($1,'automation.test','test','old-run','{}'::jsonb) RETURNING id`,
+    [fixture.workspaceId],
+  );
+  await pool.query(
+    `INSERT INTO automation_runs
+       (rule_id,event_id,trigger_event,status,created_at,completed_at)
+     VALUES ($1,$2,'task.created','success',now()-interval '31 days',now()-interval '31 days')`,
+    [rateRule.json.rule.id, oldRunEvent.rows[0].id],
+  );
+  assert.equal(await purgeOldAutomationRuns(pool), 1);
+  await pool.query(
+    `INSERT INTO automation_runs (rule_id,event_id,trigger_event,status,completed_at)
+     SELECT $1,id,'task.created','success',now() FROM unnest($2::bigint[]) AS id`,
+    [rateRule.json.rule.id, fillerEvents.rows.map((row) => row.id)],
+  );
+  const limitedTask = await createProjectTask(fixture, fixture.project, 'Rate limited automation task');
+  assert.equal(await processNextAutomation(pool, 'automation-test'), true);
+  const limitedRun = await pool.query(
+    `SELECT status,reason FROM automation_runs
+     WHERE rule_id=$1 AND event_id=(SELECT id FROM domain_events WHERE aggregate_id=$2 AND event_type='task.created')`,
+    [rateRule.json.rule.id, limitedTask.id],
+  );
+  assert.equal(limitedRun.rows[0].status, 'rate_limited');
 });
 
 test('project task search matches titles and keys within the authorized project', async () => {

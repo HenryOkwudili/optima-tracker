@@ -13,6 +13,7 @@ const registerProjectRoutes=require('./routes/projects');
 const registerProjectManagementRoutes=require('./routes/project-management');
 const registerImportRoutes=require('./routes/imports');
 const registerIntegrationRoutes=require('./routes/integrations');
+const registerAutomationRoutes=require('./routes/automations');
 const registerLegacyRoutes=require('./routes/legacy');
 const createPublicApiMiddleware=require('./middleware/public-api');
 const {write}=require('./db/write');
@@ -27,6 +28,7 @@ function createApp(pool,options={}){
  app.get('/api/v1/docs',(req,res)=>res.type('html').send('<!doctype html><html lang="en"><meta charset="utf-8"><title>Cortex Tracker API</title><h1>Cortex Tracker API v1</h1><p>All versioned endpoints require a scoped Bearer token.</p><p><a href="/api/v1/openapi.json">OpenAPI 3 specification</a></p></html>'));
  app.use(createPublicApiMiddleware(pool));
  registerIntegrationRoutes(app,{pool,requireUser:auth.requireUser,workspaceMembership:auth.workspaceMembership});
+ registerAutomationRoutes(app,{pool,requireUser:auth.requireUser,requireWorkspaceRole:auth.requireWorkspaceRole});
  registerAuthRoutes(app,pool,{emailService});registerTaskRoutes(app,{pool,requireUser:auth.requireUser,workspaceMembership:auth.workspaceMembership});registerMyWorkRoutes(app,{pool,requireUser:auth.requireUser});registerReportRoutes(app,{pool,requireUser:auth.requireUser,workspaceMembership:auth.workspaceMembership});registerNotificationRoutes(app,{pool,requireUser:auth.requireUser});registerWorkspaceRoutes(app,{pool,requireUser:auth.requireUser,requireWorkspaceRole:auth.requireWorkspaceRole,workspaceMembership:auth.workspaceMembership});registerProjectRoutes(app,{pool,requireUser:auth.requireUser,requireWorkspaceRole:auth.requireWorkspaceRole});registerProjectManagementRoutes(app,{pool,requireUser:auth.requireUser,requireWorkspaceRole:auth.requireWorkspaceRole});registerImportRoutes(app,{pool,requireUser:auth.requireUser,requireWorkspaceRole:auth.requireWorkspaceRole});registerLegacyRoutes(app,{pool,requireUser:auth.requireUser,workspaceMembership:auth.workspaceMembership,write});
  app.use((error,req,res,next)=>{
   if(!req.originalUrl.startsWith('/api/v1/'))return next(error);

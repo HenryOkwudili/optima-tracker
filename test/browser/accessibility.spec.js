@@ -181,6 +181,7 @@ async function mockProjectApi(page, {
   activityStatus = 200,
   updateTaskAfterPoll = false,
   integrationFailures = 0,
+  automationFailures = 0,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
@@ -193,7 +194,9 @@ async function mockProjectApi(page, {
   const apiTokens = [];
   const createdTokens = [];
   const webhooks = [];
+  const automationRules = [];
   let remainingIntegrationFailures = integrationFailures;
+  let remainingAutomationFailures = automationFailures;
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -270,6 +273,33 @@ async function mockProjectApi(page, {
       const endpoint = { id: 'webhook-1', ...input, active: true };
       webhooks.push(endpoint);
       return send(201, { endpoint, secret: 'webhook-secret-once' });
+    }
+    if (requestPath === `${projectRoot}/automation-rules` && method === 'GET') {
+      if (remainingAutomationFailures > 0) {
+        remainingAutomationFailures -= 1;
+        return send(503, { error: 'Automation rules are unavailable.' });
+      }
+      return send(200, { rules: automationRules });
+    }
+    if (requestPath === `${projectRoot}/automation-rules` && method === 'POST') {
+      if (!['admin', 'owner'].includes(role)) return send(403, { error: 'Automation rule changes are limited to workspace Admins and Owners.' });
+      const input = route.request().postDataJSON();
+      const rule = { id: `rule-${automationRules.length + 1}`, ...input, trigger_event: input.triggerEvent, enabled: true, runs: [] };
+      automationRules.push(rule);
+      return send(201, { rule });
+    }
+    if (requestPath === `${projectRoot}/automation-rules/test` && method === 'POST') {
+      if (!['admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to test automation rules.' });
+      const input = route.request().postDataJSON();
+      const field = input.action.type === 'set_status' ? 'status' : input.action.type === 'set_priority' ? 'priority' : 'due';
+      return send(200, { matched: true, wouldDo: { field, value: input.action.value } });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/automation-rules\/[^/]+$/.test(requestPath) && method === 'PATCH') {
+      if (!['admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to update automation rules.' });
+      const rule = automationRules.find((item) => item.id === requestPath.split('/').at(-1));
+      if (!rule) return send(404, { error: 'That automation rule was not found.' });
+      Object.assign(rule, route.request().postDataJSON());
+      return send(200, { rule });
     }
     if (requestPath === `${projectRoot}/imports` && method === 'GET') return send(200, { imports });
     if (requestPath === `${projectRoot}/imports/preview` && method === 'POST') {
@@ -1425,6 +1455,60 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByText('Webhook management is limited to workspace Admins and Owners.')).toBeVisible();
     await expect(page.getByLabel('Webhook name')).toHaveCount(0);
     await expect(page.getByLabel('Token name')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`project automation rules can be tested, created, paused and audited in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { tasks } = await mockProjectApi(page, {
+      projects: [projectFixture()],
+      initialTasks: [{
+        id: 'task-automation',
+        number: 'OPS-1',
+        title: 'Review release',
+        status: 'todo',
+        statusId: 'status-todo',
+        labels: [],
+        customFieldValues: {},
+      }],
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByText('No automation rules yet.')).toBeVisible();
+    await page.getByLabel('Rule name').fill('Start new work');
+    await page.getByRole('button', { name: 'Test rule' }).click();
+    await expect(page.getByText('Conditions match. Would status to done.')).toBeVisible();
+    await page.getByRole('button', { name: 'Save rule' }).click();
+    await expect(page.getByText('Automation rule created.')).toBeVisible();
+    await expect(page.getByText('Start new work', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Disable' }).click();
+    await expect(page.getByText('Disabled', { exact: true })).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project automation loading errors are retryable in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()], automationFailures: 1 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByRole('alert')).toContainText('Automation rules are unavailable.');
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByText('No automation rules yet.')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`project viewers can read but cannot change automation rules in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { role: 'viewer', projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await expect(page.getByText('Automation rule changes are limited to workspace Admins and Owners.')).toBeVisible();
+    await expect(page.getByLabel('Rule name')).toHaveCount(0);
     await expectNoSeriousAxeViolations(page);
   });
 }

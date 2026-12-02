@@ -466,6 +466,14 @@ async function processRun(pool, runId) {
             action: 'created',
             changes: taskCreationChanges(data),
           });
+          await emitDomainEvent(client, {
+            workspaceId: run.workspace_id,
+            eventType: 'task.created',
+            aggregateType: 'task',
+            aggregateId: item.id,
+            payload: { projectId: run.project_id, number: data.number, source: 'import' },
+            destination: 'domain',
+          });
         }
         const processed = offset + batch.length;
         const completed = processed >= rows.length;

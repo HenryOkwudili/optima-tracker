@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { SCHEMA, clean, OPTION_TYPES, validateTaskDates } = require('../domain/validation');
 const { validateTaskParent } = require('../domain/task-hierarchy');
 const { changedFields, recordTaskHistory, taskCreationChanges } = require('../domain/task-history');
+const { emitDomainEvent } = require('../services/foundation');
 
 function routeError(status, message) {
   return Object.assign(new Error(message), { status });
@@ -376,6 +377,14 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
             actorName: req.user.displayName,
             action: 'created',
             changes: taskCreationChanges(data),
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.workspaceId,
+            eventType: 'task.created',
+            aggregateType: 'task',
+            aggregateId: id,
+            payload: { projectId: req.legacyProjectId, number: data.number, source: 'legacy' },
+            destination: 'domain',
           });
           if (data.assigneeId) {
             await client.query(

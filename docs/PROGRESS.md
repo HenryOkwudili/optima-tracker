@@ -1,7 +1,7 @@
 # Progress
 
 ## Truth audit (2 December 2026)
-Recomputed against the actual repository after INT Must implementation: 49 Done, 61 Partial, 118 Missing, 0 Divergent. The gap register includes 171 functional requirements, 26 BRL rules, 12 NFR rows and T-01..T-19.
+Recomputed against the actual repository after AUTO Must implementation: 50 Done, 65 Partial, 113 Missing, 0 Divergent. The gap register includes 171 functional requirements, 26 BRL rules, 12 NFR rows and T-01..T-19.
 
 | Phase | Status | FRs completed | Notes |
 |---|---|---:|---|
@@ -10,10 +10,10 @@ Recomputed against the actual repository after INT Must implementation: 49 Done,
 | Phase 2: core work management | In progress | 19 | PRJ, TSK and REL Must requirements plus FLD Must FR-FLD-03/05 complete. FR-FLD-01/02 are also implemented; FR-FLD-04 remains Partial, FR-FLD-06/07 and FR-TSK-07 remain incomplete. |
 | Phase 3: views, collaboration and files | In progress | 20 | VWS Must FR-VWS-01/02/03/07, SPR Must FR-SPR-01..05, SRC Must FR-SRC-01..03, COL Must FR-COL-01/02/04/05, NTF Must FR-NTF-01/02 and FIL Must FR-FIL-01/02 complete. FR-NTF-05 is Partial pending invitation routes and email; FR-FIL-03 and BRL-15 remain Partial pending attachment removal and direct tests for default quota/all inline types. |
 | Phase 4: import, reporting and time | In progress | 4 | RPT Must FR-RPT-01/03 and IMP Must FR-IMP-01/03 complete; FR-IMP-02 is Partial pending the legacy source data and claimable placeholders; RPT Should/Could and TIM remain. |
-| Phase 5: integrations and automation | In progress | 0 | INT FR-INT-01/02 are Partial; FR-INT-03..06 remain Missing. AUTO is next in the agreed module order. |
+| Phase 5: integrations and automation | In progress | 1 | INT FR-INT-01/02 are Partial; FR-INT-03..06 remain Missing. AUTO FR-AUTO-03 is Done; FR-AUTO-01/02 are Partial and FR-AUTO-04..06 remain Missing. ADM is next. |
 | Phase 6: security, administration, docs, AI and mobile | Pending | 0 | |
 
-Baseline: 12 named tests on `backup/pre-copilot`. Current: 45 passing named `node:test` cases (42 real-PostgreSQL integration cases, 1 legacy API case, 1 Vite proxy case, and 1 React component regression case), plus 88 Playwright cases and 110 axe scans. The full section 4.2 role matrix and unimplemented resource types remain uncovered.
+Baseline: 12 named tests on `backup/pre-copilot`. Current: 46 passing named `node:test` cases (43 real-PostgreSQL integration cases, 1 legacy API case, 1 Vite proxy case, and 1 React component regression case), plus 94 Playwright cases and 116 axe scans. The full section 4.2 role matrix and unimplemented resource types remain uncovered.
 
 The server structure refactor is committed separately and preserves all 15 tests present immediately before refactoring. PRJ and TSK Must APIs, UI states, permission gates, audit/outbox, task numbering, status/label operations, archive/restore and typed-name deletion are verified. TSK includes task fields, history, comments, watcher state, safe Markdown, keyboard/board creation and recent activity feed; file lifecycle remains Partial. See [QA_LOG.md](./QA_LOG.md) for the untested areas.
 
@@ -23,4 +23,4 @@ VWS Must work adds grouped/filterable tracker lists, position-persisted board in
 
 Security gate: workspace backfill and route isolation tests pass. Requests from workspace B for workspace A's tasks, subtasks, relations, options, assignees, comments, task history/watch state, custom-field values, project field definitions/views, sprint lifecycle resources, task attachments, project task searches and every implemented project/status/label route return the same 404 as unknown IDs. Links and general saved-view resources remain unimplemented.
 
-INT Must progress: bearer tokens and workspace/project scopes, rate limiting, idempotency, `/api/v1` routing, OpenAPI serving, webhook signing and durable delivery retries are implemented. FR-INT-01/02 remain Partial for incomplete API inventory/keyset pagination/version policy and missing pause notifications/member events. API tests: 45 pass; browser suite: 88 pass; axe scans: 110 pass; production build passes. AUTO is the next module.
+INT Must progress: bearer tokens and workspace/project scopes, rate limiting, idempotency, `/api/v1` routing, OpenAPI serving, webhook signing and durable delivery retries are implemented. FR-INT-01/02 remain Partial for incomplete API inventory/keyset pagination/version policy and missing pause notifications/member events. AUTO Must progress: project-scoped rules, event queue/worker, safe task actions, test-before-save, run history, loop guard and rate limit are implemented; FR-AUTO-01/02 remain Partial and FR-AUTO-03 is Done. API tests: 46 pass; browser suite: 94 pass; axe scans: 116 pass; production build passes. ADM is next.
