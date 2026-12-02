@@ -32,6 +32,16 @@ async function api(method, path, { body, headers = {} } = {}) {
 }
 const task = (over = {}) => ({ title: 'T', ws: 'OPEX', owner: 'A', watcher: '', priority: 'med', status: 'todo', day: '2026-11-05', due: '', note: '', createdAt: 1, doneAt: null, ...over });
 
+async function createSessionCookie(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  await pool.query(
+    'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval \'1 hour\')',
+    [userId, tokenHash],
+  );
+  return `session=${token}`;
+}
+
 test.before(async () => {
   pool = new Pool({ connectionString: URL_ });
   await pool.query(`
@@ -411,16 +421,7 @@ test('first-account setup creates owner and workspace with a secure session', as
 
 test('workspace APIs enforce implemented role access and emit transactional audit/outbox events', async () => {
   const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
-  const sessionFor = async (userId) => {
-    const token = crypto.randomBytes(32).toString('base64url');
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    await pool.query(
-      'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,now()+interval \'1 hour\')',
-      [userId, tokenHash],
-    );
-    return `session=${token}`;
-  };
-  const ownerCookie = await sessionFor(owner.id);
+  const ownerCookie = await createSessionCookie(owner.id);
   const origin = new URL(base).origin;
   const authHeaders = (cookie) => ({ Cookie: cookie, Origin: origin });
   const created = await api('POST', '/api/workspaces', {
@@ -442,7 +443,7 @@ test('workspace APIs enforce implemented role access and emit transactional audi
       'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
       [workspaceId, users[role], role],
     );
-    cookies[role] = await sessionFor(users[role]);
+    cookies[role] = await createSessionCookie(users[role]);
   }
 
   for (const role of ['owner', 'admin', 'member', 'viewer']) {
@@ -469,7 +470,7 @@ test('workspace APIs enforce implemented role access and emit transactional audi
     'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
     ['outsider@matrix.example', 'Outsider', 'scrypt$unused$unused'],
   );
-  const outsiderCookie = await sessionFor(outsider.rows[0].id);
+  const outsiderCookie = await createSessionCookie(outsider.rows[0].id);
   assert.equal((await api('GET', `/api/workspaces/${workspaceId}/members`, {
     headers: authHeaders(outsiderCookie),
   })).status, 404);
@@ -497,4 +498,50 @@ test('workspace APIs enforce implemented role access and emit transactional audi
   );
   assert.equal(outbox.rowCount, 2);
   assert.ok(outbox.rows.every((row) => row.destination === 'domain' && row.payload.role === 'member'));
+});
+
+test('workspace timezone defaults to Lagos, validates updates, and records changes', async () => {
+  const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
+  const headers = {
+    Cookie: await createSessionCookie(owner.id),
+    Origin: new URL(base).origin,
+  };
+  const created = await api('POST', '/api/workspaces', {
+    body: { name: 'Timezone QA' },
+    headers,
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.workspace.timezone, 'Africa/Lagos');
+  const workspaceId = created.json.workspace.id;
+
+  const valid = await api('PATCH', `/api/workspaces/${workspaceId}/settings`, {
+    body: { timezone: ' Europe/London ' },
+    headers,
+  });
+  assert.equal(valid.status, 200);
+  assert.equal(valid.json.workspace.timezone, 'Europe/London');
+
+  const invalid = await api('PATCH', `/api/workspaces/${workspaceId}/settings`, {
+    body: { timezone: 'Mars/Olympus' },
+    headers,
+  });
+  assert.equal(invalid.status, 400);
+  const stored = await pool.query('SELECT timezone FROM workspaces WHERE id=$1', [workspaceId]);
+  assert.equal(stored.rows[0].timezone, 'Europe/London');
+
+  const audit = await pool.query(
+    `SELECT action,detail FROM audit_log
+     WHERE workspace_id=$1 AND action='update_timezone'`,
+    [workspaceId],
+  );
+  assert.equal(audit.rowCount, 1);
+  assert.equal(audit.rows[0].detail.timezone, 'Europe/London');
+  const event = await pool.query(
+    `SELECT e.event_type,o.payload
+     FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.event_type='workspace.timezone_changed'`,
+    [workspaceId],
+  );
+  assert.equal(event.rowCount, 1);
+  assert.equal(event.rows[0].payload.timezone, 'Europe/London');
 });

@@ -31,7 +31,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-WSP-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-10 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-WSP-11 | Planned | Partial | Africa/Lagos default and setting update exist; timezone validation and due/scheduled semantics do not. | migration 001 and settings route |
+| FR-WSP-11 | Planned | Partial | Africa/Lagos default and validated IANA timezone setting updates exist; due/scheduled semantics remain absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; migration 001 and `server/routes/workspaces.js` |
 | FR-WSP-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-01 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -188,7 +188,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-04 | Partial | Workspace name has length check; other entity limits cannot be applied without those entities. | No named rule-complete acceptance test |
 | BRL-05 | Missing | No project/task-key schema. | No named rule-complete acceptance test |
 | BRL-06 | Partial | Title has basic validation; BRD estimate, points, comments and mentions rules absent. | No named rule-complete acceptance test |
-| BRL-07 | Partial | Legacy date/time fields; workspace timezone exists but date/time validation absent. | No named rule-complete acceptance test |
+| BRL-07 | Partial | Legacy date/time fields; timezone setting validation exists but full date/time validation remains absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; no rule-complete date/time acceptance test |
 | BRL-08 | Missing | No project status entities. | No named rule-complete acceptance test |
 | BRL-09 | Missing | No label/status/custom-field domain entities. | No named rule-complete acceptance test |
 | BRL-10 | Missing | No task relation graph. | No named rule-complete acceptance test |

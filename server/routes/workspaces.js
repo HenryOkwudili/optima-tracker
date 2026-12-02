@@ -1,6 +1,17 @@
 'use strict';
 const { write } = require('../db/write');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
+
+function isValidTimezone(timezone) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    return true;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
+
 module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWorkspaceRole,workspaceMembership}){
   app.get('/api/workspaces', requireUser, async (req, res) => {
     const { rows } = await pool.query(`
@@ -169,14 +180,37 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
   });
 
   app.patch('/api/workspaces/:workspaceId/settings', requireUser, requireWorkspaceRole('admin','owner'), async (req, res) => {
-    const timezone = typeof req.body?.timezone === 'string' ? req.body.timezone : '';
+    const timezone = typeof req.body?.timezone === 'string' ? req.body.timezone.trim() : '';
     if (!timezone) return res.status(400).json({ error: 'Choose a workspace time zone.' });
-    const updated = await pool.query(
-      'UPDATE workspaces SET timezone=$1,updated_at=now() WHERE id=$2 AND deleted_at IS NULL RETURNING id,name,timezone',
-      [timezone, req.params.workspaceId],
-    );
-    if (!updated.rowCount) return res.status(404).json({ error: 'That workspace was not found.' });
-    res.json({ workspace: updated.rows[0] });
+    if (!isValidTimezone(timezone)) return res.status(400).json({ error: 'Choose a valid IANA time zone.' });
+    const workspaceId = req.params.workspaceId;
+    const updated = await write(pool, async (client) => {
+      const result = await client.query(
+        'UPDATE workspaces SET timezone=$1,updated_at=now() WHERE id=$2 AND deleted_at IS NULL RETURNING id,name,timezone',
+        [timezone, workspaceId],
+      );
+      if (!result.rowCount) return null;
+      await recordAuditEvent(client, {
+        workspaceId,
+        actorId: req.user.id,
+        actorName: req.user.displayName,
+        action: 'update_timezone',
+        targetType: 'workspace',
+        targetId: workspaceId,
+        detail: { timezone },
+      });
+      await emitDomainEvent(client, {
+        workspaceId,
+        eventType: 'workspace.timezone_changed',
+        aggregateType: 'workspace',
+        aggregateId: workspaceId,
+        payload: { timezone },
+        destination: 'domain',
+      });
+      return result.rows[0];
+    });
+    if (!updated.result) return res.status(404).json({ error: 'That workspace was not found.' });
+    res.json({ workspace: updated.result });
   });
 
   app.delete('/api/workspaces/:id', requireUser, async (req, res) => {

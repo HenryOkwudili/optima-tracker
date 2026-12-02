@@ -27,6 +27,7 @@
 - Foundation outbox/job/audit/preferences slice: PASS; one transactional domain event/outbox, SKIP LOCKED claim and append-only audit test.
 - Phase 2 assignee slice: PASS; real-PostgreSQL test validates workspace-member assignee assignment and sync.
 - Phase 2 hierarchy slice: PASS; real-PostgreSQL test validates five-level depth and cycle protection.
+- Phase 2 workspace timezone slice: PASS; real-PostgreSQL test checks Africa/Lagos default, trimmed and validated IANA update, rejection without mutation, and transactional audit/outbox evidence. Due-time and scheduled-time semantics remain unimplemented.
 
 ## Server structure refactor
 - Before refactor: PASS, all 15 named tests against `optima_brd_test` and `npm run build`.
@@ -35,10 +36,11 @@
 - `server.js` is now an 8-line bootstrap. Tests cover the legacy anonymous API, auth setup/login/logout, workspace and notification flows, and foundation utilities.
 
 ## PostgreSQL API coverage expansion
-- Current result: PASS, 17 named tests (up from 15 before the expansion); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
+- Current result: PASS, 18 named tests (17 real-PostgreSQL integration tests and 1 mock/public API test); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
 - Added `workspace APIs enforce implemented role access and emit transactional audit/outbox events`: checks Owner, Admin, Member, and Viewer on implemented workspace routes, outsider 404, audit rows, and outbox events created with role changes.
 - Added `expired task trash is purged and can no longer be restored`; purge runs at startup and hourly, and the test verifies the task and its subtask are physically removed after expiry.
 - Existing named tests cover validation failures, hierarchy self-parent/cycle/depth limits, and trash restore.
+- Added `workspace timezone defaults to Lagos, validates updates, and records changes`, covering the timezone setup/update validation, unchanged storage on rejection, and audit/outbox records.
 - Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (those routes/permissions are not implemented); cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix test is explicitly limited to implemented workspace APIs and does not establish full BRL/FR conformance.
 
 ## Quality tooling
