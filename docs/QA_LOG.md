@@ -47,8 +47,9 @@
 - Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations (most routes/permissions are not implemented); project UI, status CRUD, archive/delete, task integration and task numbering; cross-workspace task isolation (legacy task records are not workspace-keyed); workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix tests are explicitly limited to implemented APIs and do not establish full BRL/FR conformance.
 
 ## Quality tooling
-- Playwright: PASS, six Chromium UI cases.
+- Playwright: PASS, ten Chromium UI cases, including legacy-brand static/browser checks and local-storage migration in light and dark themes.
 - axe: PASS, 14 WCAG 2.1 A/AA scans across setup, sign-in, tracker list, task dialog, board, overdue notifications, and options dialog in both themes; no serious or critical findings. Contrast and ARIA issues found during initial scans were corrected.
+- Branding gate: PASS, `npm run test:e2e` (10/10); checks page titles and rendered text, `index.html`, available email-template sources, and old-to-new browser preference migration.
 - Production build: PASS after the accessibility fixes.
 - 20,000-task local sync benchmark: PASS; one run measured 170.44 ms and 4,606,759 response bytes. This measures `/api/sync`, not browser render time.
 - 10,000-task local sync benchmark: PASS; one run measured 107.78 ms and 2,286,759 response bytes.

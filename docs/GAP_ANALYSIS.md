@@ -175,7 +175,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-MOB-03 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-MOB-04 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-MOB-05 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-BRN-01 | Built | Divergent | The UI/package still use Optima Close-out Tracker and the old export filename. | package.json; index.html; App.jsx; README.md |
+| FR-BRN-01 | Built | Partial | App/package/browser surfaces use Cortex Tracker; old branding remains only in unlinked historical PDFs and legacy preference migration keys. | `legacy branding is absent from page titles and visible text in light/dark theme`; `legacy browser preferences migrate to Cortex keys in light/dark theme` |
 | FR-BRN-02 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 
 ## Business rules (BRL-01 to BRL-26)
@@ -255,9 +255,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | Status | Count |
 |---|---:|
 | Done | 0 |
-| Partial | 57 |
+| Partial | 58 |
 | Missing | 163 |
-| Divergent | 8 |
+| Divergent | 7 |
 | **Total rows** | **228** |
 
 The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **0**. BRD statuses are retained per row but not treated as evidence.

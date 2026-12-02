@@ -37,7 +37,7 @@ export default function Sidebar({ tasks, workstreams, owners, workstream, owner,
     <aside className="flex h-full flex-col border-r border-[#1b2027] bg-[#0b0d10] text-slate-100">
       <div className={`flex h-[72px] shrink-0 items-center gap-3 border-b border-[#1b2027] ${collapsed ? 'justify-center' : 'px-5'}`}>
         <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-[#86bc25] after:absolute after:size-2.5 after:rounded-full after:bg-black" />
-        {!collapsed && <span className="font-semibold tracking-tight">Optima Close-out</span>}
+        {!collapsed && <span className="font-semibold tracking-tight">Cortex Tracker</span>}
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-3">
         <div className={`${heading} flex items-center justify-between pt-4`}>

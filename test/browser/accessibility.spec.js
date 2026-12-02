@@ -1,6 +1,10 @@
 'use strict';
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const fs = require('node:fs');
+const path = require('node:path');
+
+const repositoryRoot = path.resolve(__dirname, '../..');
 
 const overdueDate = new Date();
 overdueDate.setDate(overdueDate.getDate() - 1);
@@ -62,9 +66,33 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
 
 async function setTheme(page, theme) {
   await page.addInitScript(({ initialTheme, day }) => {
-    localStorage.setItem('optima-theme', initialTheme);
-    localStorage.setItem('optima-day', day);
+    localStorage.setItem('cortex-theme', initialTheme);
+    localStorage.setItem('cortex-day', day);
   }, { initialTheme: theme, day: fixtureDay });
+}
+
+function emailTemplateFiles(directory, relativeDirectory = '') {
+  const excluded = new Set(['.git', 'node_modules', 'dist', 'test-results', 'playwright-report']);
+  const files = [];
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory() && excluded.has(entry.name)) continue;
+    const absolute = path.join(directory, entry.name);
+    const relative = path.join(relativeDirectory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...emailTemplateFiles(absolute, relative));
+    } else if (
+      /(?:email|mail|template)/i.test(relative) &&
+      /\.(?:html?|txt|ejs|mjml|njk|md|[cm]?js|jsx|ts|tsx)$/i.test(entry.name)
+    ) {
+      files.push(absolute);
+    }
+  }
+  return files;
+}
+
+async function expectNoLegacyBranding(page) {
+  const visibleText = await page.locator('body').innerText();
+  expect(`${await page.title()}\n${visibleText}`).not.toMatch(/\b(?:optima|zenith)\b/i);
 }
 
 async function expectNoSeriousAxeViolations(page) {
@@ -76,6 +104,58 @@ async function expectNoSeriousAxeViolations(page) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`legacy branding is absent from page titles and visible text in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const html = fs.readFileSync(path.join(repositoryRoot, 'index.html'), 'utf8');
+    expect(html).not.toMatch(/\b(?:optima|zenith)\b/i);
+    for (const file of emailTemplateFiles(repositoryRoot)) {
+      expect(fs.readFileSync(file, 'utf8'), path.relative(repositoryRoot, file)).not.toMatch(/\b(?:optima|zenith)\b/i);
+    }
+
+    await mockApi(page);
+    await page.goto('/');
+    await expect(page.getByText('Review close-out checklist')).toBeVisible();
+    await expectNoLegacyBranding(page);
+
+    await page.getByText('Review close-out checklist').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expectNoLegacyBranding(page);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: 'Manage lists' }).click();
+    await expect(page.getByRole('heading', { name: 'Manage workstreams and team owners' })).toBeVisible();
+    await expectNoLegacyBranding(page);
+  });
+
+  test(`legacy browser preferences migrate to Cortex keys in ${theme} theme`, async ({ page }) => {
+    await page.addInitScript(({ day, initialTheme }) => {
+      localStorage.setItem('optima-theme', initialTheme);
+      localStorage.setItem('optima-day', day);
+      localStorage.setItem('optima-view', 'board');
+      localStorage.setItem('optima-sidebar', 'collapsed');
+    }, { day: fixtureDay, initialTheme: theme });
+    await mockApi(page);
+    await page.goto('/');
+    await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
+    const preferences = await page.evaluate(() => ({
+      theme: localStorage.getItem('cortex-theme'),
+      day: localStorage.getItem('cortex-day'),
+      view: localStorage.getItem('cortex-view'),
+      sidebar: localStorage.getItem('cortex-sidebar'),
+      oldKeys: ['optima-theme', 'optima-day', 'optima-view', 'optima-sidebar']
+        .map((key) => localStorage.getItem(key)),
+      dark: document.documentElement.classList.contains('dark'),
+    }));
+    expect(preferences).toEqual({
+      theme,
+      day: fixtureDay,
+      view: 'board',
+      sidebar: 'collapsed',
+      oldKeys: [null, null, null, null],
+      dark: theme === 'dark',
+    });
+  });
+
   test(`first-run setup screen has no serious ${theme}-theme accessibility violations`, async ({ page }) => {
     await setTheme(page, theme);
     await mockApi(page, { setupRequired: true });

@@ -36,7 +36,24 @@ The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
-The working product is still branded “Optima Close-out Tracker” in package metadata and UI text; the Cortex naming requirement is not met.
+## FR-BRN-01 branding and retained identifiers (2 December 2026)
+
+The application title, metadata, sidebar, dashboard header, task/settings dialogs, README heading, package name/description, startup log and Excel export filename now use Cortex Tracker. The browser test checks `index.html`, email-template sources when present, page titles and rendered text. No email templates or web manifest currently exist.
+
+The following legacy strings remain intentionally:
+
+| Location | Retained string or content | Reason |
+|---|---|---|
+| `src/App.jsx` | `optima-` storage-key prefix | One-time migration reads old browser preferences, copies them to `cortex-*`, and removes the old keys. |
+| `test/browser/accessibility.spec.js` | Old key fixtures and forbidden-brand assertions | Tests preference migration and ensures the old names do not appear in UI text. |
+| `render.yaml` | `optima-tracker`, `optima-db`, database `optima`, and database user `optima` | Existing deployment identifiers are explicitly preserved. |
+| `README.md` | Render service/database identifiers and local/test database names (`optima`, `optima_test`, `optima_benchmark`) | Existing deployment and database identifiers are explicitly preserved. The backup dump filename was changed to `cortex.sql`. |
+| `.github/workflows/quality.yml` | `optima_test` and `optima_benchmark` | CI test and benchmark database identifiers are preserved. |
+| `.github/copilot-instructions.md`, `test/api.test.js`, `docs/QA_LOG.md` | `optima_brd_test` and `optima_test` | PostgreSQL test database names are preserved. |
+| `optima-tracker-backend-setup-changes.pdf`, `optima-tracker-overview.pdf` | Historical document titles and text | Existing generated PDFs are not served or linked by the application; retained as historical artifacts because their source documents are unavailable for a safe content-preserving rebrand. |
+| `optima-tracker-progress-update.pdf`, `optima-tracker-vercel-convex-proposal.pdf` | Filenames only | Existing generated historical artifacts are not served or linked by the application. |
+
+No product page title, rendered text, or package metadata should use the former name. The old PDFs remain a documented repository-only exception.
 
 ## Open legal item
 - A manual trademark clearance remains for the product owner. It blocks public launch, not implementation.

@@ -29,7 +29,7 @@ async function main() {
   purgeTimer.unref();
 
   createApp(pool).listen(port, '0.0.0.0', () => {
-    console.log(`Optima tracker listening on ${port}.`);
+    console.log(`Cortex Tracker listening on ${port}.`);
   });
 }
 

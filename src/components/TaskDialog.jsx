@@ -67,7 +67,7 @@ export default function TaskDialog({ task, subtasks, workstreams, owners, canWri
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form aria-labelledby="task-dialog-title" aria-modal="true" className="my-auto flex max-h-[min(90vh,850px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#343b47] dark:bg-[#14171c]" id="task-form" onSubmit={submit} role="dialog">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-[#242a33]">
-          <div><p className="text-xs text-slate-600 dark:text-slate-400">{isNew ? 'Optima Close-out / New task' : `Task ${String(task.n || '').padStart(3, '0')}`}</p><h2 className="mt-1 font-semibold text-slate-900 dark:text-white" id="task-dialog-title">{isNew ? 'Create task' : 'Task details'}</h2></div>
+          <div><p className="text-xs text-slate-600 dark:text-slate-400">{isNew ? 'Cortex Tracker / New task' : `Task ${String(task.n || '').padStart(3, '0')}`}</p><h2 className="mt-1 font-semibold text-slate-900 dark:text-white" id="task-dialog-title">{isNew ? 'Create task' : 'Task details'}</h2></div>
           <button aria-label="Close dialog" className="grid size-8 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#242a33]" onClick={onClose} type="button"><Icon name="close" /></button>
         </div>
         <div className="grid gap-5 overflow-y-auto p-5">

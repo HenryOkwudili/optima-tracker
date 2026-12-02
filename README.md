@@ -1,6 +1,6 @@
-# Optima Close-out Tracker
+# Cortex Tracker
 
-Daily close-out checklist and Kanban board for the Zenith Optima engagement (close-out 13 Nov 2026).
+Cortex Tracker is a work-management platform with projects, tasks, and collaborative planning.
 One Node server, one Postgres database, and a React frontend styled with Tailwind CSS. Deploys to Render from this folder.
 
 ## 1. What you are deploying
@@ -57,7 +57,7 @@ SELECT at, who, action, coll, doc, detail FROM audit ORDER BY id DESC LIMIT 50;
 
 Run it from the database page in Render (Connect > External connection) with `psql`.
 
-Backups: the Excel export is the simplest copy. For a full copy use `pg_dump "<external database url>" > optima.sql`. Take one on the 13th before the database is removed.
+Backups: the Excel export is the simplest copy. For a full copy use `pg_dump "<external database url>" > cortex.sql`. Take one on the 13th before the database is removed.
 
 ## 7. Plans and costs (verify on Render's pricing page)
 

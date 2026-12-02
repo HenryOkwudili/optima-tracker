@@ -17,14 +17,25 @@ const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 
 function storedValue(key, fallback) {
   try {
     const value = localStorage.getItem(key);
-    return value === null ? fallback : value;
+    const legacyKey = key.replace(/^cortex-/, 'optima-');
+    const legacyValue = localStorage.getItem(legacyKey);
+    if (value === null || value === '') {
+      if (legacyValue !== null) {
+        localStorage.setItem(key, legacyValue);
+        localStorage.removeItem(legacyKey);
+        return legacyValue || fallback;
+      }
+      return fallback;
+    }
+    if (legacyValue !== null) localStorage.removeItem(legacyKey);
+    return value;
   } catch {
     return fallback;
   }
 }
 
 function initialTheme() {
-  const saved = storedValue('optima-theme', '');
+  const saved = storedValue('cortex-theme', '');
   if (saved === 'light' || saved === 'dark') return saved;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
@@ -41,7 +52,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState('Connecting');
   const [notice, setNotice] = useState('');
   const [theme, setTheme] = useState(initialTheme);
-  const [date, setDate] = useState(() => storedValue('optima-day', toDateInput()));
+  const [date, setDate] = useState(() => storedValue('cortex-day', toDateInput()));
   const [allDays, setAllDays] = useState(false);
   const [workstream, setWorkstream] = useState('all');
   const [owner, setOwner] = useState('all');
@@ -49,14 +60,14 @@ export default function App() {
   const [sortKey, setSortKey] = useState('default');
   const [sortDir, setSortDir] = useState(1);
   const [search, setSearch] = useState('');
-  const [view, setView] = useState(() => storedValue('optima-view', 'list') === 'board' ? 'board' : 'list');
+  const [view, setView] = useState(() => storedValue('cortex-view', 'list') === 'board' ? 'board' : 'list');
   const [selectedTask, setSelectedTask] = useState(null);
   const [saving, setSaving] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionKind, setManageOptionKind] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => storedValue('optima-sidebar', '') === 'collapsed');
+  const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
   const revision = useRef(null);
   const syncing = useRef(false);
   const syncFailures = useRef(0);
@@ -126,14 +137,14 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try { localStorage.setItem('optima-theme', theme); } catch { /* storage is optional */ }
+    try { localStorage.setItem('cortex-theme', theme); } catch { /* storage is optional */ }
   }, [theme]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('optima-day', date);
-      localStorage.setItem('optima-view', view);
-      localStorage.setItem('optima-sidebar', collapsed ? 'collapsed' : 'open');
+      localStorage.setItem('cortex-day', date);
+      localStorage.setItem('cortex-view', view);
+      localStorage.setItem('cortex-sidebar', collapsed ? 'collapsed' : 'open');
     } catch { /* storage is optional */ }
   }, [date, view, collapsed]);
 
@@ -319,7 +330,7 @@ export default function App() {
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(taskRows), 'Tasks');
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(summaryRows), 'Summary');
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(subtaskRows), 'Subtasks');
-    xlsx.writeFile(workbook, 'optima-closeout.xlsx');
+    xlsx.writeFile(workbook, 'cortex-tracker-export.xlsx');
   }
 
   useEffect(() => {
