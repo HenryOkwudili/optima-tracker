@@ -1,6 +1,7 @@
 'use strict';
 const { write } = require('../db/write');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
+const { ensureWorkspaceDefaults } = require('../services/workspace-defaults');
 
 function isValidTimezone(timezone) {
   try {
@@ -57,6 +58,7 @@ module.exports=function registerWorkspaceRoutes(app,{pool,requireUser,requireWor
         'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
         [created.rows[0].id, req.user.id, 'owner'],
       );
+      await ensureWorkspaceDefaults(client, created.rows[0].id);
       await client.query('COMMIT');
       const workspace = created.rows[0];
       res.status(201).json({

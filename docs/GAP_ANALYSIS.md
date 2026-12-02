@@ -21,7 +21,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-AUT-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-15 | Partial | Partial | Server rejects some weak patterns and setup UI suggests a password; breach/reuse/policy controls and full password-field coverage are absent. | validatePassword; AuthGate.jsx |
-| FR-WSP-01 | Built | Divergent | Workspace records exist, but legacy task APIs and sync are global rather than workspace-isolated. | docs table has no workspace/project foreign key; /api/sync |
+| FR-WSP-01 | Built | Partial | Workspace switching, creation gates, and isolation for implemented task, subtask, assignee, option, project, status and label routes exist. Invitations and several collaboration/file resource types remain absent, so full workspace isolation is not yet demonstrated for the whole BRD. | `006_workspace_project_scope.sql`; scoped queries in `server/routes/legacy.js`, `server/routes/tasks.js` and project routes; `workspace migration assigns unscoped legacy tasks and placeholders to the default project`; `workspace B receives the same 404 for workspace A data across every implemented route` |
 | FR-WSP-02 | Built | Divergent | Role middleware protects selected workspace routes only; task APIs do not enforce role matrix. | requireWorkspaceRole; generic /api/:coll routes |
 | FR-WSP-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -51,9 +51,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-TSK-07 | Built | Divergent | Any caller accepted by the legacy endpoint can soft-delete any task; author/Admin checks are absent. | DELETE /api/:coll/:id |
 | FR-TSK-08 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
 | FR-TSK-09 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-10 | Planned | Partial | Assignee table and member validation exist; assignment endpoint is not scoped to the task workspace; no UI/filter/notification. | migration 003; PUT /api/tasks/:taskId/assignees |
+| FR-TSK-10 | Planned | Partial | Assignees must be workspace members and the endpoint verifies the task belongs to that workspace; assignment UI, notifications, and My Tasks/workload views remain absent. | migration 003/006; `first-account setup creates owner and workspace with a secure session`; `workspace B receives the same 404 for workspace A data across every implemented route` |
 | FR-TSK-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-TSK-12 | Planned | Partial | Parent-task id validation rejects cycles and depth beyond five; roll-ups and named exact acceptance test are incomplete. | PATCH parentTaskId hierarchy checks |
+| FR-TSK-12 | Planned | Partial | Parent-task validation rejects cross-project parents, cycles, and depth beyond five; descendant progress, estimate/story-point roll-ups remain absent. | `task hierarchy rejects self-parent, cycles and levels deeper than five`; `workspace B receives the same 404 for workspace A data across every implemented route` |
 | FR-TSK-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-15 | Planned | Partial | Task/subtask soft-delete, restore and scheduled expiry purge exist; author/Admin permission checks and associated-record restoration remain absent. | `deleting a task removes its subtasks`; `expired task trash is purged and can no longer be restored` |
@@ -255,9 +255,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | Status | Count |
 |---|---:|
 | Done | 6 |
-| Partial | 60 |
-| Missing | 155 |
-| Divergent | 7 |
+| Partial | 62 |
+| Missing | 154 |
+| Divergent | 6 |
 | **Total rows** | **228** |
 
 The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **6**. BRD statuses are retained per row but not treated as evidence.

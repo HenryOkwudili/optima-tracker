@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { write } = require('../db/write');
 const { clean } = require('../domain/validation');
+const { validateTaskParent } = require('../domain/task-hierarchy');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
 const PROJECT_PATH = '/api/workspaces/:workspaceId/projects/:projectId';
@@ -731,6 +732,12 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
             [req.project.id, req.params.workspaceId],
           );
           if (!project.rowCount) return null;
+          await validateTaskParent(client, {
+            parentId: parsed.data.parentTaskId,
+            taskId: id,
+            workspaceId: req.project.workspace_id,
+            projectId: req.project.id,
+          });
           if (uniqueLabelIds.length) {
             const labels = await client.query(
               'SELECT id FROM project_labels WHERE project_id=$1 AND id=ANY($2::uuid[])',
@@ -765,9 +772,9 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           }
           data.status = categoryTaskStatus(status.rows[0].category);
           await client.query(
-            `INSERT INTO docs (coll,id,data,project_id,project_number,project_status_id)
-             VALUES ('tasks',$1,$2,$3,$4,$5)`,
-            [id, JSON.stringify(data), req.project.id, taskNumber, status.rows[0].id],
+            `INSERT INTO docs (coll,id,data,project_id,project_number,project_status_id,workspace_id)
+             VALUES ('tasks',$1,$2,$3,$4,$5,$6)`,
+            [id, JSON.stringify(data), req.project.id, taskNumber, status.rows[0].id, req.project.workspace_id],
           );
           for (const labelId of uniqueLabelIds) {
             await client.query(

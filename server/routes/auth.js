@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('crypto');
 const {setSessionCookie,clearSessionCookie,hashSecret,hashPassword,verifyPassword,validatePassword}=require('../services/security');
+const {ensureWorkspaceDefaults}=require('../services/workspace-defaults');
 module.exports=function registerAuthRoutes(app,pool){
  const signInAttempts=new Map(),registrationAttempts=new Map();
  function clientAddress(req){const forwarded=String(req.headers['x-forwarded-for']||'').split(',')[0].trim();return forwarded||req.ip||'unknown';}
@@ -42,12 +43,26 @@ module.exports=function registerAuthRoutes(app,pool){
         'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id,email,display_name',
         [email, displayName, hashPassword(password)],
       );
-      const workspaceResult = await client.query(
-        'INSERT INTO workspaces (name,timezone) VALUES ($1,$2) RETURNING id,name,timezone',
-        [workspaceName, 'Africa/Lagos'],
-      );
+      const availableWorkspace = await client.query(`
+        SELECT w.id
+        FROM workspaces w
+        WHERE NOT EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id=w.id)
+        ORDER BY w.created_at,w.id
+        LIMIT 1
+        FOR UPDATE
+      `);
+      const workspaceResult = availableWorkspace.rowCount
+        ? await client.query(
+          'UPDATE workspaces SET name=$1,timezone=$2,updated_at=now() WHERE id=$3 RETURNING id,name,timezone',
+          [workspaceName, 'Africa/Lagos', availableWorkspace.rows[0].id],
+        )
+        : await client.query(
+          'INSERT INTO workspaces (name,timezone) VALUES ($1,$2) RETURNING id,name,timezone',
+          [workspaceName, 'Africa/Lagos'],
+        );
       const user = userResult.rows[0];
       const workspace = workspaceResult.rows[0];
+      await ensureWorkspaceDefaults(client, workspace.id);
       await client.query(
         'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
         [workspace.id, user.id, 'owner'],

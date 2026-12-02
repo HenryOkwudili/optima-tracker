@@ -30,15 +30,19 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 23 named `node:test` cases exist (21 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
-- Browser tests: 20 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker and project screens; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
-- Accessibility: axe-core runs 20 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 25 named `node:test` cases exist (23 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
+- Browser tests: 21 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker and project screens; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 21 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
 ## PRJ Must module (2 December 2026)
 
 FR-PRJ-01 through FR-PRJ-06 were all missing from `backup/pre-copilot`: that baseline has no project route, project migration, or project UI/navigation. The current module adds workspace-scoped project and status/label persistence, project task numbering, lifecycle routes, and the Projects workspace UI. The `docs.project_id` column introduced as `text` by migration 003 is retained for compatibility; project UUIDs are stored there as text, while project/status/label relations use UUID columns. Queries explicitly cast project UUID parameters when comparing against that legacy text column.
+
+## Legacy workspace backfill
+
+Migration 006 assigns legacy documents that have neither workspace nor project ownership to the oldest workspace's default Legacy Tracker project. Records with an existing valid project are assigned to that project's workspace, and subtasks inherit their parent task's project. This prevents unscoped access, but production operators should confirm the oldest workspace is the intended owner of genuinely unowned legacy records before applying the migration to a populated multi-workspace database.
 
 ## FR-BRN-01 branding and retained identifiers (2 December 2026)
 

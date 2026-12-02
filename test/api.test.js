@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Pool } = require('pg');
 const {
   createApp,
@@ -18,14 +20,20 @@ const URL_ = process.env.TEST_DATABASE_URL;
 if (!URL_) { console.log('TEST_DATABASE_URL not set, skipping.'); process.exit(0); }
 
 let server, base, pool;
+let initialSetup, ownerCookie, legacyWorkspaceId, legacyProjectId;
 
-async function api(method, path, { body, headers = {} } = {}) {
-  const requestHeaders = { ...headers };
-  if (body) requestHeaders['Content-Type'] = 'application/json';
+async function api(method, path, { body, headers = {}, anonymous = false } = {}) {
+  const bodylessWrite = !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase());
+  const requestBody = body === undefined && bodylessWrite ? {} : body;
+  const requestHeaders = {
+    ...(!anonymous && ownerCookie ? { Cookie: ownerCookie, 'X-Workspace-Id': legacyWorkspaceId } : {}),
+    ...headers,
+  };
+  if (requestBody !== undefined) requestHeaders['Content-Type'] = 'application/json';
   const r = await fetch(base + path, {
     method,
     headers: requestHeaders,
-    body: body ? JSON.stringify(body) : undefined,
+    body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
   });
   let json = null; try { json = await r.json(); } catch (e) { /* no body */ }
   return { status: r.status, json };
@@ -93,12 +101,34 @@ test.before(async () => {
   const app = createApp(pool);
   await new Promise((res) => { server = app.listen(0, res); });
   base = 'http://127.0.0.1:' + server.address().port;
+  const setup = await fetch(base + '/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'owner@example.com',
+      displayName: 'Owner',
+      workspaceName: 'Close-out',
+      password: 'N!ghtly-River-824!',
+    }),
+  });
+  initialSetup = {
+    status: setup.status,
+    cookie: setup.headers.get('set-cookie'),
+    body: await setup.json(),
+  };
+  ownerCookie = initialSetup.cookie.split(';')[0];
+  legacyWorkspaceId = initialSetup.body.workspace.id;
+  legacyProjectId = (await pool.query(
+    'SELECT id FROM projects WHERE workspace_id=$1 AND is_legacy_default',
+    [legacyWorkspaceId],
+  )).rows[0].id;
 });
 test.after(async () => { server.close(); await pool.end(); });
 
-test('tracker data and writes are available without signing in', async () => {
+test('tracker data and writes require sign-in and a workspace', async () => {
   assert.equal((await api('GET', '/healthz')).status, 200);
-  assert.equal((await api('GET', '/api/sync')).status, 200);
+  assert.equal((await api('GET', '/api/sync', { anonymous: true })).status, 401);
+  assert.equal((await api('POST', '/api/tasks', { body: { data: task() }, anonymous: true })).status, 401);
   assert.equal((await api('POST', '/api/login', { body: {} })).status, 404);
 });
 
@@ -111,17 +141,75 @@ test('a new tracker starts with empty workstreams, owners, and tasks', async () 
 
 test('placeholder cleanup removes only shipped demo tasks and their subtasks', async () => {
   await pool.query(
-    "INSERT INTO docs (coll, id, data) VALUES ('tasks', $1, $2), ('tasks', $3, $4), ('subtasks', $5, $6)",
+    `INSERT INTO docs (coll,id,data,workspace_id,project_id)
+     VALUES ('tasks',$1,$2,$7,$8),('tasks',$3,$4,$7,$8),('subtasks',$5,$6,$7,$8)`,
     [
       't-print-paper-feedback', task({ title: 'Placeholder' }),
       'real-task', task({ title: 'Keep this task' }),
       'placeholder-subtask', { parent: 't-print-paper-feedback', title: 'Placeholder subtask', done: false },
+      legacyWorkspaceId, legacyProjectId,
     ],
   );
   assert.equal(await removePlaceholderTasks(pool), 1);
   const { rows } = await pool.query("SELECT coll, id FROM docs ORDER BY id");
   assert.deepEqual(rows, [{ coll: 'tasks', id: 'real-task' }]);
   await pool.query("DELETE FROM docs WHERE id='real-task'");
+});
+
+test('workspace migration assigns unscoped legacy tasks and placeholders to the default project', async () => {
+  const ids = ['legacy-import-task', 't-print-paper-feedback', 'legacy-import-subtask'];
+  await pool.query('ALTER TABLE docs DISABLE TRIGGER docs_project_workspace_guard');
+  await pool.query(
+    'ALTER TABLE docs ALTER COLUMN workspace_id DROP NOT NULL, ALTER COLUMN project_id DROP NOT NULL',
+  );
+  try {
+    await pool.query(
+      `INSERT INTO docs (coll,id,data,workspace_id,project_id)
+       VALUES ('tasks',$1,$2,NULL,NULL),('tasks',$3,$4,NULL,NULL),('subtasks',$5,$6,NULL,NULL)`,
+      [
+        ids[0], task({ title: 'Imported legacy task' }),
+        ids[1], task({ title: 'Imported placeholder' }),
+        ids[2], { parent: ids[0], title: 'Imported subtask', done: false },
+      ],
+    );
+    const migration = fs.readFileSync(
+      path.join(__dirname, '../migrations/006_workspace_project_scope.sql'),
+      'utf8',
+    );
+    await pool.query(migration);
+
+    const { rows } = await pool.query(
+      `SELECT coll,id,workspace_id,project_id,project_number,project_status_id,data->>'parent' AS parent
+       FROM docs WHERE id=ANY($1::text[]) ORDER BY id`,
+      [ids],
+    );
+    assert.equal(rows.length, 3);
+    assert.ok(rows.every((row) => row.workspace_id === legacyWorkspaceId));
+    assert.ok(rows.every((row) => row.project_id === legacyProjectId));
+    assert.ok(rows.filter((row) => row.coll === 'tasks').every((row) => row.project_number > 0 && row.project_status_id));
+    assert.equal(rows.find((row) => row.coll === 'subtasks').parent, ids[0]);
+    assert.equal(await removePlaceholderTasks(pool), 1);
+    assert.equal((await pool.query('SELECT 1 FROM docs WHERE id=$1', [ids[1]])).rowCount, 0);
+
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO docs (coll,id,data,workspace_id,project_id)
+         VALUES ('tasks','invalid-project-scope','{}'::jsonb,$1,$2)`,
+        [legacyWorkspaceId, crypto.randomUUID()],
+      ),
+      (error) => error.code === '23503',
+    );
+  } finally {
+    await pool.query('DELETE FROM docs WHERE id=ANY($1::text[])', [ids]);
+    await pool.query('ALTER TABLE docs ENABLE TRIGGER docs_project_workspace_guard');
+    await pool.query('ALTER TABLE docs ALTER COLUMN workspace_id SET NOT NULL, ALTER COLUMN project_id SET NOT NULL');
+    await pool.query(
+      `UPDATE projects SET next_task_number=COALESCE(
+         (SELECT MAX(project_number)+1 FROM docs WHERE coll='tasks' AND project_id=$1::text),1
+       ) WHERE id=$1`,
+      [legacyProjectId],
+    );
+  }
 });
 
 test('sync returns data and answers unchanged for the same revision', async () => {
@@ -273,9 +361,9 @@ test('expired task trash is purged and can no longer be restored', async () => {
   assert.equal(result.rowCount, 0);
 });
 
-test('writes are recorded anonymously in the audit table', async () => {
+test('legacy writes record the authenticated actor in the audit table', async () => {
   const { rows } = await pool.query("SELECT who, action FROM audit WHERE action='create' ORDER BY id DESC LIMIT 1");
-  assert.equal(rows[0].who, 'Anonymous');
+  assert.equal(rows[0].who, 'Owner');
   const n = await pool.query('SELECT count(*)::int AS c FROM audit');
   assert.ok(n.rows[0].c > 20);
 });
@@ -326,18 +414,9 @@ test('foundation event outbox, job queue and append-only audit operate transacti
 });
 
 test('first-account setup creates owner and workspace with a secure session', async () => {
-  const setup = await fetch(base + '/api/auth/setup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: 'owner@example.com',
-      displayName: 'Owner',
-      workspaceName: 'Close-out',
-      password: 'N!ghtly-River-824!',
-    }),
-  });
-  assert.equal(setup.status, 201);
-  const cookie = setup.headers.get('set-cookie');
+  assert.equal(initialSetup.status, 201);
+  assert.equal(initialSetup.body.user.email, 'owner@example.com');
+  const cookie = initialSetup.cookie;
   assert.ok(cookie);
   assert.match(cookie, /^session=/);
   assert.match(cookie, /HttpOnly/);
@@ -401,11 +480,12 @@ test('first-account setup creates owner and workspace with a secure session', as
   );
   const taskCreate = await fetch(base + '/api/tasks', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], 'X-Workspace-Id': workspaceId, Origin: 'http://127.0.0.1:' + server.address().port },
     body: JSON.stringify({ data: { title: 'Multi owner', ws: 'Close-out', owner: '', watcher: '', priority: 'med', status: 'todo', day: '2026-12-01', due: '', note: '', createdAt: 1 } }),
   });
   assert.equal(taskCreate.status, 201);
-  const assignees = await fetch(base + `/api/tasks/${taskCreate.json.id}/assignees`, {
+  const taskCreated = await taskCreate.json();
+  const assignees = await fetch(base + `/api/tasks/${taskCreated.id}/assignees`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Cookie: loginCookie.split(';')[0], Origin: 'http://127.0.0.1:' + server.address().port },
     body: JSON.stringify({ workspaceId, assigneeIds: [member.id] }),
@@ -443,6 +523,13 @@ test('first-account setup creates owner and workspace with a secure session', as
     body: JSON.stringify({ token: resetToken, password: 'R!ver-Moon-9042!' }),
   });
   assert.equal(reset.status, 200);
+  const refreshedLogin = await fetch(base + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:' + server.address().port },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'R!ver-Moon-9042!' }),
+  });
+  assert.equal(refreshedLogin.status, 200);
+  ownerCookie = refreshedLogin.headers.get('set-cookie').split(';')[0];
 
   const weak = await fetch(base + '/api/auth/setup', {
     method: 'POST',
@@ -656,7 +743,7 @@ test('project creation applies workspace permissions, creates default statuses, 
     headers: { Cookie: cookies.viewer },
   });
   assert.equal(viewerList.status, 200);
-  assert.equal(viewerList.json.projects.length, 3);
+  assert.equal(viewerList.json.projects.length, 4);
 
   const outsider = await pool.query(
     'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
@@ -701,7 +788,7 @@ test('project creation applies workspace permissions, creates default statuses, 
   })).status, 404);
 });
 
-test('project tasks receive unique sequential keys under concurrent creates and never reuse deleted numbers', async () => {
+test('project tasks receive unique sequential keys and reject legacy-route access', async () => {
   const fixture = await createProjectFixture('Numbered project');
   const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'numbered');
   const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'numbered');
@@ -732,11 +819,11 @@ test('project tasks receive unique sequential keys under concurrent creates and 
   });
   assert.equal(denied.status, 403);
 
-  const deleted = await api('DELETE', `/api/tasks/${creates[0].json.id}`, {
+  const legacyDelete = await api('DELETE', `/api/tasks/${creates[0].json.id}`, {
     body: {},
-    headers: { Cookie: member.cookie, Origin: fixture.origin },
+    headers: { Cookie: member.cookie, 'X-Workspace-Id': fixture.workspaceId, Origin: fixture.origin },
   });
-  assert.equal(deleted.status, 200);
+  assert.equal(legacyDelete.status, 404);
   const next = await api('POST', path, {
     body: { data: task({ title: 'After deletion' }) },
     headers,
@@ -890,9 +977,15 @@ test('projects archive read-only, restore, enforce cross-workspace 404, and requ
   assert.equal(taskCreated.status, 201);
   const subtaskCreated = await api('POST', '/api/subtasks', {
     body: { data: { parent: taskCreated.json.id, title: 'Lifecycle subtask', done: false, owner: '', createdAt: Date.now() } },
-    headers: headers(fixture.ownerCookie),
+    headers: { ...headers(fixture.ownerCookie), 'X-Workspace-Id': fixture.workspaceId },
   });
-  assert.equal(subtaskCreated.status, 201);
+  assert.equal(subtaskCreated.status, 404);
+  const unknownParent = await api('POST', '/api/subtasks', {
+    body: { data: { parent: 'unknown-project-task', title: 'Lifecycle subtask', done: false, owner: '', createdAt: Date.now() } },
+    headers: { ...headers(fixture.ownerCookie), 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(unknownParent.status, 404);
+  assert.deepEqual(subtaskCreated.json, unknownParent.json);
   const labelCreated = await api('POST', `${projectPath}/labels`, {
     body: { name: 'Lifecycle label', colour: '#2563EB' },
     headers: headers(fixture.ownerCookie),
@@ -957,8 +1050,6 @@ test('projects archive read-only, restore, enforce cross-workspace 404, and requ
   assert.equal(projectRows.rows[0].count, 0);
   const taskRows = await pool.query('SELECT count(*)::int AS count FROM docs WHERE id=$1', [taskCreated.json.id]);
   assert.equal(taskRows.rows[0].count, 0);
-  const subtaskRows = await pool.query('SELECT count(*)::int AS count FROM docs WHERE id=$1', [subtaskCreated.json.id]);
-  assert.equal(subtaskRows.rows[0].count, 0);
   const labelRows = await pool.query('SELECT count(*)::int AS count FROM project_labels WHERE id=$1', [labelCreated.json.label.id]);
   assert.equal(labelRows.rows[0].count, 0);
   const statusRows = await pool.query('SELECT count(*)::int AS count FROM project_statuses WHERE project_id=$1', [fixture.project.id]);
@@ -978,4 +1069,210 @@ test('projects archive read-only, restore, enforce cross-workspace 404, and requ
     [fixture.workspaceId, fixture.project.id],
   );
   assert.deepEqual(outbox.rows.map((row) => row.event_type), ['project.archived', 'project.restored', 'project.deleted']);
+});
+
+test('workspace B receives the same 404 for workspace A data across every implemented route', async () => {
+  const workspaceB = await createProjectFixture('Isolation project');
+  const userB = await addWorkspaceRole(workspaceB.workspaceId, 'member', 'isolation');
+  const headersB = {
+    Cookie: userB.cookie,
+    Origin: workspaceB.origin,
+    'X-Workspace-Id': workspaceB.workspaceId,
+  };
+  const headersA = { Cookie: ownerCookie, Origin: workspaceB.origin, 'X-Workspace-Id': legacyWorkspaceId };
+
+  const taskA = await api('POST', '/api/tasks', {
+    body: { data: task({ title: 'Workspace A task' }) },
+    headers: headersA,
+  });
+  assert.equal(taskA.status, 201);
+  const subtaskA = await api('POST', '/api/subtasks', {
+    body: { data: { parent: taskA.json.id, title: 'Workspace A subtask', done: false, owner: '', createdAt: 1 } },
+    headers: headersA,
+  });
+  assert.equal(subtaskA.status, 201);
+  const taskATrash = await api('POST', '/api/tasks', {
+    body: { data: task({ title: 'Workspace A trashed task' }) },
+    headers: headersA,
+  });
+  assert.equal(taskATrash.status, 201);
+  const subtaskATrash = await api('POST', '/api/subtasks', {
+    body: { data: { parent: taskA.json.id, title: 'Workspace A trashed subtask', done: false, owner: '', createdAt: 2 } },
+    headers: headersA,
+  });
+  assert.equal(subtaskATrash.status, 201);
+  assert.equal((await api('DELETE', `/api/tasks/${taskATrash.json.id}`, { headers: headersA })).status, 200);
+  assert.equal((await api('DELETE', `/api/subtasks/${subtaskATrash.json.id}`, { headers: headersA })).status, 200);
+
+  const compare404 = async (method, foreignPath, unknownPath, body, headers = headersB) => {
+    const [foreign, unknown] = await Promise.all([
+      api(method, foreignPath, { body, headers }),
+      api(method, unknownPath, { body, headers }),
+    ]);
+    assert.equal(foreign.status, 404, `${method} ${foreignPath}`);
+    assert.deepEqual(foreign.json, unknown.json, `${method} ${foreignPath} should match an unknown resource`);
+  };
+
+  const unknownWorkspace = crypto.randomUUID();
+  const headersForWorkspaceA = { Cookie: userB.cookie, Origin: workspaceB.origin, 'X-Workspace-Id': legacyWorkspaceId };
+  const headersForUnknownWorkspace = { ...headersForWorkspaceA, 'X-Workspace-Id': unknownWorkspace };
+  const unknownSync = await api('GET', '/api/sync', { headers: headersForUnknownWorkspace });
+  const foreignSync = await api('GET', '/api/sync', { headers: headersForWorkspaceA });
+  assert.equal(foreignSync.status, 404);
+  assert.deepEqual(foreignSync.json, unknownSync.json);
+  const unknownOptionCreate = await api('POST', '/api/options/workstreams', {
+    body: { name: 'Private' },
+    headers: headersForUnknownWorkspace,
+  });
+  const foreignOptionCreate = await api('POST', '/api/options/workstreams', {
+    body: { name: 'Private' },
+    headers: headersForWorkspaceA,
+  });
+  assert.equal(foreignOptionCreate.status, 404);
+  assert.deepEqual(foreignOptionCreate.json, unknownOptionCreate.json);
+  const optionPath = '/api/options/workstreams/Private';
+  const foreignOption = await api('DELETE', optionPath, { headers: headersForWorkspaceA });
+  const unknownOption = await api('DELETE', optionPath, { headers: headersForUnknownWorkspace });
+  assert.equal(foreignOption.status, 404);
+  assert.deepEqual(foreignOption.json, unknownOption.json);
+  const unknownTaskCreate = await api('POST', '/api/tasks', { body: { data: task() }, headers: headersForUnknownWorkspace });
+  const foreignTaskCreate = await api('POST', '/api/tasks', { body: { data: task() }, headers: headersForWorkspaceA });
+  assert.equal(foreignTaskCreate.status, 404);
+  assert.deepEqual(foreignTaskCreate.json, unknownTaskCreate.json);
+
+  for (const [method, suffix, body] of [
+    ['PATCH', '', { data: { status: 'doing' } }],
+    ['DELETE', '', {}],
+    ['POST', '/restore', {}],
+  ]) {
+    const foreignId = suffix === '/restore' ? taskATrash.json.id : taskA.json.id;
+    await compare404(method, `/api/tasks/${foreignId}${suffix}`, `/api/tasks/unknown-task${suffix}`, body);
+  }
+  for (const [method, suffix, body] of [
+    ['PATCH', '', { data: { title: 'Changed' } }],
+    ['DELETE', '', {}],
+    ['POST', '/restore', {}],
+  ]) {
+    const foreignId = suffix === '/restore' ? subtaskATrash.json.id : subtaskA.json.id;
+    await compare404(method, `/api/subtasks/${foreignId}${suffix}`, `/api/subtasks/unknown-subtask${suffix}`, body);
+  }
+
+  const assigneeBody = { workspaceId: workspaceB.workspaceId, assigneeIds: [] };
+  await compare404(
+    'PUT',
+    `/api/tasks/${taskA.json.id}/assignees`,
+    '/api/tasks/unknown-task/assignees',
+    assigneeBody,
+  );
+
+  const bTask = await api('POST', '/api/tasks', {
+    body: { data: task({ title: 'Workspace B task' }) },
+    headers: headersB,
+  });
+  assert.equal(bTask.status, 201);
+  for (const parentId of [taskA.json.id, 'unknown-parent']) {
+    const parentResponse = await api('PATCH', `/api/tasks/${bTask.json.id}`, {
+      body: { data: { parentTaskId: parentId } },
+      headers: headersB,
+    });
+    assert.equal(parentResponse.status, 404);
+    if (parentId === taskA.json.id) {
+      const unknownParent = await api('PATCH', `/api/tasks/${bTask.json.id}`, {
+        body: { data: { parentTaskId: 'unknown-parent' } },
+        headers: headersB,
+      });
+      assert.deepEqual(parentResponse.json, unknownParent.json);
+    }
+  }
+  const bSubtask = await api('POST', '/api/subtasks', {
+    body: { data: { parent: bTask.json.id, title: 'Workspace B subtask', done: false, owner: '', createdAt: 4 } },
+    headers: headersB,
+  });
+  assert.equal(bSubtask.status, 201);
+  const foreignSubtaskParent = await api('PATCH', `/api/subtasks/${bSubtask.json.id}`, {
+    body: { data: { parent: taskA.json.id } },
+    headers: headersB,
+  });
+  const unknownSubtaskParent = await api('PATCH', `/api/subtasks/${bSubtask.json.id}`, {
+    body: { data: { parent: 'unknown-parent' } },
+    headers: headersB,
+  });
+  assert.equal(foreignSubtaskParent.status, 404);
+  assert.deepEqual(foreignSubtaskParent.json, unknownSubtaskParent.json);
+  for (const parentId of [taskA.json.id, 'unknown-parent']) {
+    const subtaskResponse = await api('POST', '/api/subtasks', {
+      body: { data: { parent: parentId, title: 'Foreign parent', done: false, owner: '', createdAt: 3 } },
+      headers: headersB,
+    });
+    assert.equal(subtaskResponse.status, 404);
+    if (parentId === taskA.json.id) {
+      const unknownParent = await api('POST', '/api/subtasks', {
+        body: { data: { parent: 'unknown-parent', title: 'Foreign parent', done: false, owner: '', createdAt: 3 } },
+        headers: headersB,
+      });
+      assert.deepEqual(subtaskResponse.json, unknownParent.json);
+    }
+  }
+  for (const parentId of [taskA.json.id, 'unknown-parent']) {
+    const createResponse = await api('POST', '/api/tasks', {
+      body: { data: task({ title: 'Task with parent', parentTaskId: parentId }) },
+      headers: headersB,
+    });
+    assert.equal(createResponse.status, 404);
+    if (parentId === taskA.json.id) {
+      const unknownParent = await api('POST', '/api/tasks', {
+        body: { data: task({ title: 'Task with parent', parentTaskId: 'unknown-parent' }) },
+        headers: headersB,
+      });
+      assert.deepEqual(createResponse.json, unknownParent.json);
+    }
+  }
+
+  const projectPathA = `/api/workspaces/${legacyWorkspaceId}/projects/${legacyProjectId}`;
+  const unknownProjectPath = `/api/workspaces/${legacyWorkspaceId}/projects/${crypto.randomUUID()}`;
+  const projectStatuses = await pool.query(
+    'SELECT id FROM project_statuses WHERE project_id=$1 ORDER BY position LIMIT 1',
+    [legacyProjectId],
+  );
+  const labelA = await api('POST', `${projectPathA}/labels`, {
+    body: { name: `Private ${crypto.randomBytes(3).toString('hex')}`, colour: '#2563EB' },
+    headers: headersA,
+  });
+  assert.equal(labelA.status, 201);
+  const projectCases = [
+    ['GET', `/api/workspaces/${legacyWorkspaceId}/projects`, `/api/workspaces/${unknownWorkspace}/projects`, undefined],
+    ['POST', `/api/workspaces/${legacyWorkspaceId}/projects`, `/api/workspaces/${unknownWorkspace}/projects`, { name: 'No access', key: 'NOACC', colour: '#FFFFFF' }],
+    ['GET', projectPathA, unknownProjectPath, undefined],
+    ['PATCH', projectPathA, unknownProjectPath, { name: 'Changed' }],
+    ['DELETE', projectPathA, unknownProjectPath, { name: 'Legacy Tracker' }],
+    ['POST', `${projectPathA}/archive`, `${unknownProjectPath}/archive`, {}],
+    ['POST', `${projectPathA}/restore`, `${unknownProjectPath}/restore`, {}],
+    ['POST', `${projectPathA}/statuses`, `${unknownProjectPath}/statuses`, { name: 'Private', category: 'todo', colour: '#FFFFFF' }],
+    ['POST', `${projectPathA}/statuses/reorder`, `${unknownProjectPath}/statuses/reorder`, { statusIds: [] }],
+    ['PATCH', `${projectPathA}/statuses/${projectStatuses.rows[0].id}`, `${unknownProjectPath}/statuses/${crypto.randomUUID()}`, { name: 'Changed' }],
+    ['DELETE', `${projectPathA}/statuses/${projectStatuses.rows[0].id}`, `${unknownProjectPath}/statuses/${crypto.randomUUID()}`, {}],
+    ['POST', `${projectPathA}/labels`, `${unknownProjectPath}/labels`, { name: 'Private', colour: '#FFFFFF' }],
+    ['PATCH', `${projectPathA}/labels/${labelA.json.label.id}`, `${unknownProjectPath}/labels/${crypto.randomUUID()}`, { name: 'Changed' }],
+    ['DELETE', `${projectPathA}/labels/${labelA.json.label.id}`, `${unknownProjectPath}/labels/${crypto.randomUUID()}`, {}],
+    ['POST', `${projectPathA}/tasks`, `${unknownProjectPath}/tasks`, { data: task() }],
+    ['GET', `${projectPathA}/tasks`, `${unknownProjectPath}/tasks`, undefined],
+    ['PUT', `${projectPathA}/tasks/${taskA.json.id}/labels`, `${unknownProjectPath}/tasks/${crypto.randomUUID()}/labels`, { labelIds: [labelA.json.label.id] }],
+  ];
+  for (const [method, foreignPath, unknownPath, body] of projectCases) {
+    await compare404(method, foreignPath, unknownPath, body);
+  }
+
+  const projectTaskParent = await api('POST', `/api/workspaces/${workspaceB.workspaceId}/projects/${workspaceB.project.id}/tasks`, {
+    body: { data: task({ title: 'Project B task', parentTaskId: taskA.json.id }) },
+    headers: headersB,
+  });
+  assert.equal(projectTaskParent.status, 404);
+  const projectTaskUnknownParent = await api('POST', `/api/workspaces/${workspaceB.workspaceId}/projects/${workspaceB.project.id}/tasks`, {
+    body: { data: task({ title: 'Project B task', parentTaskId: 'unknown-parent' }) },
+    headers: headersB,
+  });
+  assert.equal(projectTaskUnknownParent.status, 404);
+  assert.deepEqual(projectTaskParent.json, projectTaskUnknownParent.json);
+
+  await api('DELETE', `${projectPathA}/labels/${labelA.json.label.id}`, { body: {}, headers: headersA });
 });

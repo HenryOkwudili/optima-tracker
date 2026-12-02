@@ -6,16 +6,19 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+export async function apiRequest(path, { method = 'GET', body, signal, workspaceId } = {}) {
   const requestBody = body === undefined && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
     ? {}
     : body;
+  const headers = {};
+  if (requestBody !== undefined) headers['Content-Type'] = 'application/json';
+  if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
   let response;
   try {
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: requestBody === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: Object.keys(headers).length ? headers : undefined,
       body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
       signal,
     });
@@ -36,8 +39,8 @@ export async function apiRequest(path, { method = 'GET', body, signal } = {}) {
   return result;
 }
 
-export const collectionApi = (collection) => ({
-  create: (data) => apiRequest(`/api/${collection}`, { method: 'POST', body: { data } }),
-  update: (id, data) => apiRequest(`/api/${collection}/${encodeURIComponent(id)}`, { method: 'PATCH', body: { data } }),
-  remove: (id) => apiRequest(`/api/${collection}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+export const collectionApi = (collection, workspaceId) => ({
+  create: (data) => apiRequest(`/api/${collection}`, { method: 'POST', body: { data }, workspaceId }),
+  update: (id, data) => apiRequest(`/api/${collection}/${encodeURIComponent(id)}`, { method: 'PATCH', body: { data }, workspaceId }),
+  remove: (id) => apiRequest(`/api/${collection}/${encodeURIComponent(id)}`, { method: 'DELETE', workspaceId }),
 });

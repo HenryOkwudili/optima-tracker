@@ -12,6 +12,19 @@ module.exports=function registerTaskRoutes(app,{pool,requireUser,workspaceMember
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const task = await client.query(
+        `SELECT d.id
+         FROM docs d
+         JOIN projects p ON p.id::text=d.project_id AND p.workspace_id=d.workspace_id
+         WHERE d.coll='tasks' AND d.id=$1 AND d.workspace_id=$2
+           AND d.deleted_at IS NULL
+         FOR UPDATE OF d`,
+        [taskId, workspaceId],
+      );
+      if (!task.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'That task was not found.' });
+      }
       for (const userId of uniqueIds) {
         if (typeof userId !== 'string') throw new Error('Assignee ids must be strings.');
         const member = await client.query(
@@ -21,8 +34,8 @@ module.exports=function registerTaskRoutes(app,{pool,requireUser,workspaceMember
         if (!member.rowCount) throw Object.assign(new Error('Assignee must be a workspace member.'), { status: 400 });
       }
       await client.query(
-        'DELETE FROM task_assignees WHERE task_id=$1',
-        [taskId],
+        'DELETE FROM task_assignees WHERE task_id=$1 AND workspace_id=$2',
+        [taskId, workspaceId],
       );
       for (const userId of uniqueIds) {
         await client.query(

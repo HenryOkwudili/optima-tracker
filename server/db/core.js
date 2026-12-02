@@ -26,11 +26,7 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE TABLE IF NOT EXISTS app_settings (
   name text PRIMARY KEY,
   value jsonb NOT NULL
-);
-INSERT INTO app_settings (name, value) VALUES
-  ('workstreams', '[]'::jsonb),
-  ('owners', '[]'::jsonb)
-ON CONFLICT (name) DO NOTHING;`;
+);`;
 
 function makePool() {
   let host = '';

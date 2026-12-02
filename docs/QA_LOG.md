@@ -14,7 +14,8 @@
 ## Truth audit 2 December 2026
 - Recomputed all 171 functional requirements, 26 business rules, 12 NFR rows and 19 acceptance scenarios from the current source.
 - Initial truth-audit totals: 0 Done, 55 Partial, 165 Missing, 8 Divergent. After adding and testing the accessibility tooling, current totals are 0 Done, 56 Partial, 164 Missing, 8 Divergent (228 rows); no requirement is counted Done without its full criterion being covered by a named test.
-- After the PRJ Must module, recomputation yields 6 Done, 60 Partial, 155 Missing, 7 Divergent (228 rows). FR-PRJ-01..06 are Done; Should/Could project work remains.
+- Before workspace-isolation fixes, the row-by-row status count was 6 Done, 61 Partial, 154 Missing, 7 Divergent (228 rows); FR-PRJ-01..06 are Done and Should/Could project work remains.
+- After workspace-isolation fixes, the current row-by-row count is 6 Done, 62 Partial, 154 Missing, 6 Divergent (228 rows). FR-WSP-01 changed from Divergent to Partial; full BRD workspace features are still incomplete.
 - At truth audit time there were 15 repository `node:test` cases; browser tests, axe, benchmark, and CI were absent. BRD claims of 77 API tests and 17 full browser scenarios remain unverified.
 - Verified `backup/pre-copilot` had 12 named tests; all remain present.
 
@@ -38,7 +39,7 @@
 - `server.js` is now an 8-line bootstrap. Tests cover the legacy anonymous API, auth setup/login/logout, workspace and notification flows, and foundation utilities.
 
 ## PostgreSQL API coverage expansion
-- Current result: PASS, 23 named tests (21 real-PostgreSQL integration tests, 1 public API test, and 1 Vite proxy test); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
+- Current result: PASS, 25 named tests (23 real-PostgreSQL integration tests, 1 public API test, and 1 Vite proxy test); `TEST_DATABASE_URL=postgres://localhost/optima_brd_test npm test`.
 - Added `workspace APIs enforce implemented role access and emit transactional audit/outbox events`: checks Owner, Admin, Member, and Viewer on implemented workspace routes, outsider 404, audit rows, and outbox events created with role changes.
 - Added `expired task trash is purged and can no longer be restored`; purge runs at startup and hourly, and the test verifies the task and its subtask are physically removed after expiry.
 - Existing named tests cover validation failures, hierarchy self-parent/cycle/depth limits, and trash restore.
@@ -47,13 +48,15 @@
 - Added `project tasks receive unique sequential keys under concurrent creates and never reuse deleted numbers`, covering concurrent task numbers, list access, Viewer denial and non-reuse after deletion.
 - Added `project status and label management enforce roles, reassignment, uniqueness, and event recording`, covering status operations, label role restrictions, case-insensitive uniqueness, task reassignment, label unlinking, audit and domain events.
 - Added `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name`, covering archive write rejection, role denial, restore, cross-workspace 404, typed-name deletion, child cleanup, audit and outbox events.
-- Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations beyond PRJ Must; project templates, spaces/favourites and overview (PRJ Should/Could); cross-workspace task isolation for legacy task records; workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. The current matrix tests are explicitly limited to implemented APIs and do not establish full BRL/FR conformance.
+- Added `workspace migration assigns unscoped legacy tasks and placeholders to the default project`, verifying migration backfill, task numbering/status assignment, placeholder cleanup and the project/workspace database guard.
+- Added `workspace B receives the same 404 for workspace A data across every implemented route`, covering sync/options, task/subtask CRUD and restore, assignee updates, parent references, and every implemented project/status/label route. Cross-workspace task creation and project-task parent references are rejected with the same 404 as unknown parents.
+- Untested/incomplete: the full BRD capability matrix for task/project/file/comment operations beyond PRJ Must; project templates, spaces/favourites and overview (PRJ Should/Could); role permissions for legacy task CRUD; workspace restore/purge lifecycle; scheduled purge timing; outbox delivery/retry worker; invitation and role-removal edge cases; audit filtering/export/retention. Comment, attachment, link, relation, saved-view, sprint and custom-field-value routes are not implemented and therefore have no route-level isolation tests. The current matrix tests are explicitly limited to implemented APIs and do not establish full BRL/FR conformance.
 
 ## Quality tooling
-- Playwright: PASS, 20 Chromium UI cases, including project creation/task flows, archive/read-only/deletion, project loading/error/permission states, legacy-brand checks, preference migration, owner/task deletion request behavior, and auth-service retry states.
-- axe: PASS, 20 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker and project list/detail screens in both themes; no serious or critical findings. Contrast and ARIA issues found during initial scans were corrected.
-- Branding gate: PASS, `npm run test:e2e` (20/20); checks page titles and rendered text, `index.html`, available email-template sources, and old-to-new browser preference migration.
-- Frontend reliability: PASS; API mutations without explicit payloads now send JSON, fixing authenticated task/owner deletion, and auth bootstrap failures show a retryable error instead of a misleading sign-in screen. Vite proxy origin preservation is covered by a named test.
+- Playwright: PASS, 21 Chromium UI cases, including project creation/task flows, archive/read-only/deletion, project loading/error/permission states, legacy-brand checks, preference migration, owner/task deletion request behavior, auth-service retry states, and theme switching/persistence.
+- axe: PASS, 21 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker and project list/detail screens in both themes; no serious or critical findings. Contrast and ARIA issues found during initial scans were corrected.
+- Branding gate: PASS, `npm run test:e2e` (21/21); checks page titles and rendered text, `index.html`, available email-template sources, and old-to-new browser preference migration.
+- Frontend cleanup and reliability: PASS; tracker synchronization/mutations and project editor controls are separated into focused modules. Explicit class-based dark variants make light/dark selection work independently of OS preference; contrast checks pass. API mutations without explicit payloads send JSON, and auth bootstrap failures show a retryable error. Vite proxy origin preservation is covered by a named test.
 - Production build: PASS after the accessibility fixes.
 - 20,000-task local sync benchmark: PASS; one run measured 170.44 ms and 4,606,759 response bytes. This measures `/api/sync`, not browser render time.
 - 10,000-task local sync benchmark: PASS; one run measured 107.78 ms and 2,286,759 response bytes.

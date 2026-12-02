@@ -5,17 +5,6 @@ module.exports = function createAuthorization(pool) {
     next();
   }
 
-  async function requireAppUser(req, res, next) {
-    if (req.user) return next();
-    try {
-      const { rows } = await pool.query('SELECT count(*)::int AS count FROM users');
-      if (rows[0].count > 0) return res.status(401).json({ error: 'Sign in to continue.' });
-      return next();
-    } catch (error) {
-      return next();
-    }
-  }
-
   async function workspaceMembership(pool, workspaceId, userId) {
     const { rows } = await pool.query(
       'SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
@@ -45,5 +34,5 @@ module.exports = function createAuthorization(pool) {
   }
 
 
-  return { requireUser, requireAppUser, workspaceMembership, requireWorkspaceRole };
+  return { requireUser, workspaceMembership, requireWorkspaceRole };
 };

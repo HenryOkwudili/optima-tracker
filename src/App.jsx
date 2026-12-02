@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, collectionApi } from './api.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiRequest } from './api.js';
 import DashboardHeader from './components/DashboardHeader.jsx';
 import Icon from './components/Icon.jsx';
 import KanbanBoard from './components/KanbanBoard.jsx';
@@ -11,6 +11,7 @@ import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
 import AuthGate from './components/AuthGate.jsx';
+import useTrackerData from './hooks/useTrackerData.js';
 import { isFinished, isOverdue, toDateInput } from './utils.js';
 
 const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done'], ['merged', 'Merged'], ['closed', 'Closed']];
@@ -48,12 +49,6 @@ export default function App() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authAttempt, setAuthAttempt] = useState(0);
-  const [tasks, setTasks] = useState([]);
-  const [subtasks, setSubtasks] = useState([]);
-  const [workstreams, setWorkstreams] = useState([]);
-  const [owners, setOwners] = useState([]);
-  const [syncStatus, setSyncStatus] = useState('Connecting');
-  const [notice, setNotice] = useState('');
   const [theme, setTheme] = useState(initialTheme);
   const [date, setDate] = useState(() => storedValue('cortex-day', toDateInput()));
   const [allDays, setAllDays] = useState(false);
@@ -72,9 +67,24 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [page, setPage] = useState('tracker');
   const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
-  const revision = useRef(null);
-  const syncing = useRef(false);
-  const syncFailures = useRef(0);
+  const {
+    addOption,
+    addSubtask: addSubtaskData,
+    deleteSubtask: deleteSubtaskData,
+    deleteTask: removeTask,
+    notice,
+    owners,
+    refresh,
+    removeOption: removeOptionData,
+    saveTask: saveTaskData,
+    setNotice,
+    subtasks,
+    syncStatus,
+    tasks,
+    updateSubtask: updateSubtaskData,
+    updateTask: updateTaskData,
+    workstreams,
+  } = useTrackerData(authWorkspace?.id);
 
   useEffect(() => {
     let active = true;
@@ -108,45 +118,6 @@ export default function App() {
     loadAuth();
     return () => { active = false; };
   }, [authAttempt]);
-
-  const refresh = useCallback(async () => {
-    if (syncing.current) return;
-    syncing.current = true;
-    try {
-      const suffix = revision.current === null ? '' : `?since=${revision.current}`;
-      const result = await apiRequest(`/api/sync${suffix}`);
-      syncFailures.current = 0;
-      setSyncStatus('Live');
-      if (!result.unchanged) {
-        revision.current = result.rev;
-        setTasks(result.tasks.map(({ id, data }) => ({ id, ...data, status: data.status === 'blocked' ? 'doing' : data.status })));
-        setSubtasks(result.subtasks.map(({ id, data }) => ({ id, ...data })));
-        setWorkstreams(result.workstreams);
-        setOwners(result.owners);
-      }
-    } catch (error) {
-      syncFailures.current += 1;
-      setSyncStatus('Reconnecting');
-      if (syncFailures.current === 2) setNotice(error.message);
-    } finally {
-      syncing.current = false;
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 4000);
-    const onVisible = () => {
-      if (!document.hidden) refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [refresh]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -199,15 +170,7 @@ export default function App() {
     if (!canWrite) return;
     setSaving(true);
     try {
-      if (selectedTask?.id) {
-        const changes = { ...values, updatedAt: Date.now() };
-        if (values.status !== selectedTask.status) changes.doneAt = isFinished(values.status) ? (selectedTask.doneAt || Date.now()) : null;
-        await collectionApi('tasks').update(selectedTask.id, changes);
-      } else {
-        const now = Date.now();
-        await collectionApi('tasks').create({ ...values, createdAt: now, doneAt: isFinished(values.status) ? now : null });
-      }
-      await refresh();
+      await saveTaskData(selectedTask, values);
       setSelectedTask(null);
       setNotice('');
     } finally {
@@ -215,19 +178,10 @@ export default function App() {
     }
   }
 
-  async function updateTask(task, changes) {
-    if (!canWrite) return;
-    const payload = { ...changes, updatedAt: Date.now() };
-    if (changes.status && changes.status !== task.status) payload.doneAt = isFinished(changes.status) ? (task.doneAt || Date.now()) : null;
-    await collectionApi('tasks').update(task.id, payload);
-    await refresh();
-  }
-
   async function deleteTask() {
     if (!selectedTask?.id || !window.confirm('Delete this task and all its subtasks?')) return;
     try {
-      await collectionApi('tasks').remove(selectedTask.id);
-      await refresh();
+      await removeTask(selectedTask.id);
       setSelectedTask(null);
     } catch (error) {
       setNotice(error.message);
@@ -237,8 +191,7 @@ export default function App() {
   async function addSubtask(title) {
     if (!selectedTask?.id || !canWrite) return;
     try {
-      await collectionApi('subtasks').create({ parent: selectedTask.id, title, done: false, owner: '', createdAt: Date.now() });
-      await refresh();
+      await addSubtaskData(selectedTask.id, title);
     } catch (error) {
       setNotice(error.message);
       throw error;
@@ -248,8 +201,7 @@ export default function App() {
   async function updateSubtask(subtask, changes) {
     if (!canWrite) return;
     try {
-      await collectionApi('subtasks').update(subtask.id, changes);
-      await refresh();
+      await updateSubtaskData(subtask.id, changes);
     } catch (error) {
       setNotice(error.message);
     }
@@ -258,23 +210,16 @@ export default function App() {
   async function deleteSubtask(subtask) {
     if (!canWrite || !window.confirm(`Delete subtask "${subtask.title}"?`)) return;
     try {
-      await collectionApi('subtasks').remove(subtask.id);
-      await refresh();
+      await deleteSubtaskData(subtask.id);
     } catch (error) {
       setNotice(error.message);
     }
   }
 
-  async function addOption(kind, name) {
-    await apiRequest(`/api/options/${kind}`, { method: 'POST', body: { name } });
-    await refresh();
-  }
-
   async function removeOption(kind, name) {
-    await apiRequest(`/api/options/${kind}/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    await removeOptionData(kind, name);
     if (kind === 'workstreams' && workstream === name) setWorkstream('all');
     if (kind === 'owners' && owner === name) setOwner('all');
-    await refresh();
   }
 
   async function changeStatus(task, status) {
@@ -282,8 +227,9 @@ export default function App() {
   }
 
   async function patchTask(task, changes) {
+    if (!canWrite) return;
     try {
-      await updateTask(task, changes);
+      await updateTaskData(task, changes);
     } catch (error) {
       setNotice(error.message);
     }
