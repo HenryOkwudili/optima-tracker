@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
 import { toDateInput } from '../utils.js';
+import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 
 const button = 'rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#343b47] dark:text-slate-200 dark:hover:bg-[#1b2028]';
 const primary = 'rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e] disabled:cursor-not-allowed disabled:opacity-50';
@@ -157,10 +158,12 @@ export default function ProjectWorkspace({ workspace }) {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskStatus, setNewTaskStatus] = useState('');
   const [newTaskLabels, setNewTaskLabels] = useState([]);
+  const [relationsTaskId, setRelationsTaskId] = useState('');
   const canCreate = ['member', 'admin', 'owner'].includes(workspace?.role);
   const canAdmin = ['admin', 'owner'].includes(workspace?.role);
   const basePath = workspace ? `/api/workspaces/${workspace.id}/projects` : '';
   const selectedProjectPath = workspace && projectId ? projectPath(workspace.id, projectId) : '';
+  const relationsTask = tasks.find((task) => task.id === relationsTaskId);
 
   function showError(requestError) {
     setDenied(requestError.status === 403);
@@ -226,6 +229,7 @@ export default function ProjectWorkspace({ workspace }) {
   useEffect(() => {
     setProject(null);
     setTasks([]);
+    setRelationsTaskId('');
     if (projectId) loadProjectDetails(projectId);
   }, [projectId, workspace?.id]);
 
@@ -534,17 +538,31 @@ export default function ProjectWorkspace({ workspace }) {
               ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400">{project.archivedAt ? 'This archived project has no tasks.' : 'No tasks yet. Add the first task above.'}</p>
               : <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
-                  <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-500 dark:border-[#343b47]"><th className="px-2 py-2">Key</th><th className="px-2 py-2">Task</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Labels</th></tr></thead>
+                  <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-600 dark:border-[#343b47] dark:text-slate-300"><th className="px-2 py-2">Key</th><th className="px-2 py-2">Task</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Labels</th><th className="px-2 py-2">Details</th></tr></thead>
                   <tbody>{tasks.map((task) => (
                     <tr className="border-b border-slate-100 last:border-0 dark:border-[#242a33]" key={task.id}>
                       <td className="px-2 py-3 font-mono text-xs">{task.number}</td>
                       <td className="px-2 py-3">{task.title}</td>
                       <td className="px-2 py-3">{task.statusName || task.status}</td>
                       <td className="px-2 py-3">{task.labels.map((label) => label.name).join(', ') || '—'}</td>
+                      <td className="px-2 py-3">
+                        <button aria-pressed={relationsTaskId === task.id} className={button} onClick={() => setRelationsTaskId((current) => current === task.id ? '' : task.id)} type="button">
+                          {relationsTaskId === task.id ? 'Hide details' : 'Relations and subtasks'}
+                        </button>
+                      </td>
                     </tr>
                   ))}</tbody>
                 </table>
               </div>}
+            {relationsTask && (
+              <TaskRelationshipsPanel
+                canWrite={canCreate && !project.archivedAt}
+                members={members}
+                onChanged={refreshProject}
+                task={relationsTask}
+                workspaceId={workspace.id}
+              />
+            )}
           </section>
 
           <section aria-labelledby="project-statuses-title" className={`grid gap-3 ${panel}`}>

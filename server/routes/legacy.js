@@ -85,9 +85,13 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
         { rows: watching },
       ] = await Promise.all([
         pool.query(
-          `SELECT coll,id,data,created_by,project_id FROM docs
-           WHERE workspace_id=$1 AND project_id=$2::text AND deleted_at IS NULL
-           ORDER BY created_at,id`,
+          `SELECT d.coll,d.id,d.data,d.created_by,d.project_id,u.display_name AS subtask_assignee_name
+           FROM docs d
+           LEFT JOIN workspace_members wm
+             ON wm.workspace_id=d.workspace_id AND wm.user_id::text=d.data->>'assigneeId'
+           LEFT JOIN users u ON u.id=wm.user_id
+           WHERE d.workspace_id=$1 AND d.project_id=$2::text AND d.deleted_at IS NULL
+           ORDER BY d.created_at,d.id`,
           [req.workspaceId, req.legacyProjectId],
         ),
         pool.query('SELECT name,value FROM app_settings WHERE workspace_id=$1', [req.workspaceId]),
@@ -141,6 +145,10 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
           labelIds: taskLabels.map((item) => item.id),
           labels: taskLabels,
           watching: watching.some((item) => item.task_id === row.id),
+        } : row.coll === 'subtasks' ? {
+          ...row.data,
+          status: row.data.status || (row.data.done ? 'done' : 'todo'),
+          assigneeName: row.subtask_assignee_name || '',
         } : row.data;
         out[row.coll].push({ id: row.id, data });
       }
@@ -286,6 +294,15 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
             [req.legacyProjectId],
           );
         } else {
+          data.status = data.status || (data.done ? 'done' : 'todo');
+          data.done = data.status === 'done';
+          if (data.assigneeId) {
+            const assignee = await client.query(
+              'SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+              [req.workspaceId, data.assigneeId],
+            );
+            if (!assignee.rowCount) throw routeError(400, 'Choose an assignee in this workspace.');
+          }
           const parent = await client.query(
             `SELECT id FROM docs
              WHERE coll='tasks' AND id=$1 AND workspace_id=$2 AND project_id=$3::text
@@ -346,6 +363,10 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
     const validation = clean(coll, req.body && req.body.data, false);
     if (validation.error) return res.status(400).json({ error: validation.error });
     const data = validation.data;
+    if (coll === 'subtasks') {
+      if (Object.hasOwn(data, 'status')) data.done = data.status === 'done';
+      else if (Object.hasOwn(data, 'done')) data.status = data.done ? 'done' : 'todo';
+    }
     if ('n' in data) delete data.n;
     if (!Object.keys(data).length) return res.status(400).json({ error: 'Nothing to change.' });
 
@@ -369,6 +390,13 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
             );
             if (!assignee.rowCount) throw routeError(400, 'Choose an assignee in this workspace.');
           }
+        }
+        if (coll === 'subtasks' && data.assigneeId) {
+          const assignee = await client.query(
+            'SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+            [req.workspaceId, data.assigneeId],
+          );
+          if (!assignee.rowCount) throw routeError(400, 'Choose an assignee in this workspace.');
         }
 
         if (coll === 'tasks' && Object.hasOwn(data, 'parentTaskId')) {

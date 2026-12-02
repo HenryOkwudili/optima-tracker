@@ -21,7 +21,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-AUT-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-15 | Partial | Partial | Server rejects some weak patterns and setup UI suggests a password; breach/reuse/policy controls and full password-field coverage are absent. | validatePassword; AuthGate.jsx |
-| FR-WSP-01 | Built | Partial | Workspace switching, creation gates, and isolation for implemented task, subtask, assignee, option, project, status and label routes exist. Invitations and several collaboration/file resource types remain absent, so full workspace isolation is not yet demonstrated for the whole BRD. | `006_workspace_project_scope.sql`; scoped queries in `server/routes/legacy.js`, `server/routes/tasks.js` and project routes; `workspace migration assigns unscoped legacy tasks and placeholders to the default project`; `workspace B receives the same 404 for workspace A data across every implemented route` |
+| FR-WSP-01 | Built | Partial | Workspace switching, creation gates, and isolation for implemented task, subtask, assignee, relation, option, project, status and label routes exist. Invitations and several collaboration/file resource types remain absent, so full workspace isolation is not yet demonstrated for the whole BRD. | `006_workspace_project_scope.sql`; scoped queries in `server/routes/legacy.js`, `server/routes/tasks.js` and project routes; `workspace migration assigns unscoped legacy tasks and placeholders to the default project`; `workspace B receives the same 404 for workspace A data across every implemented route`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | FR-WSP-02 | Built | Partial | Owner/Admin/Member/Viewer gates now protect workspace, project and task operations; the complete section 4.2 permission matrix is not yet verified. | `workspace APIs enforce implemented role access and emit transactional audit/outbox events`; `task comments and deletion enforce roles and workspace-scoped 404s` |
 | FR-WSP-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -58,9 +58,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-TSK-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-15 | Planned | Partial | Task/subtask soft-delete, restore and scheduled expiry purge exist; author/Admin permission checks and associated-record restoration remain absent. | `deleting a task removes its subtasks`; `expired task trash is purged and can no longer be restored` |
 | FR-TSK-16 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-REL-01 | Built | Partial | Legacy one-level subtasks and display exist; nested relational structure/acceptance coverage is incomplete. | subtasks collection; TaskDialog.jsx |
-| FR-REL-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-REL-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-REL-01 | Built | Done | One-level subtasks persist status and workspace-member assignees; parent progress is displayed in tracker and project task views with empty/loading/error/read-only states. | `subtasks support status, workspace-member assignees, progress rollup, and scoped access`; `task subtasks have status, assignee, rollup progress, and workspace relations`; `task relationship load errors are visible and retryable` |
+| FR-REL-02 | Built | Done | Same-workspace relations work across projects, display direction from either task, and can be created or removed; foreign-workspace resources return the same 404 as unknown IDs. | `relations work across same-workspace projects, display direction, and reject every blocking cycle`; `task subtasks have status, assignee, rollup progress, and workspace relations` |
+| FR-REL-03 | Built | Done | Blocking edges are serialized per workspace and recursive traversal refuses both three-task and longer cycles without storing the rejected relation. | `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | FR-REL-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-REL-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-REL-06 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -191,15 +191,15 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-07 | Partial | Legacy date/time fields; timezone setting validation exists but full date/time validation remains absent. | `workspace timezone defaults to Lagos, validates updates, and records changes`; no rule-complete date/time acceptance test |
 | BRL-08 | Partial | Project status entities enforce categories and at least one open/done status; remaining BRD-wide status rules are not fully covered. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
 | BRL-09 | Partial | Project status and label entities exist with category, colour, case-insensitive label uniqueness and task association; custom-field entities remain absent. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
-| BRL-10 | Missing | No task relation graph. | No named rule-complete acceptance test |
+| BRL-10 | Done | Workspace-scoped task relations enforce valid endpoints, self-link rejection, duplicate protection, and blocking-cycle prevention at arbitrary chain lengths. | `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | BRL-11 | Missing | No sprint model. | No named rule-complete acceptance test |
 | BRL-12 | Partial | Project archive/restore and read-only writes are implemented; broader archived-entity behavior remains incomplete. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name` |
 | BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
-| BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. File and relation deletion/restoration remain unavailable. | `task comments and deletion enforce roles and workspace-scoped 404s` |
+| BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. Relation deletion exists; file lifecycle and relation handling when a task is trashed remain unverified. | `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | BRL-15 | Missing | No attachment system. | No named rule-complete acceptance test |
 | BRL-16 | Done | Markdown is rendered without interpreting HTML; http/https/mailto links stay active and unsafe schemes render as text. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
 | BRL-17 | Partial | Cookie origin guard exists; bearer token authentication is not implemented. | No named rule-complete acceptance test |
-| BRL-18 | Partial | Implemented task, comment, project, status and label routes return workspace-scoped 404s; non-implemented resource families have no route-level tests yet. | `workspace B receives the same 404 for workspace A data across every implemented route`; `task comments and deletion enforce roles and workspace-scoped 404s` |
+| BRL-18 | Partial | Implemented task, subtask, relation, comment, project, status and label routes return workspace-scoped 404s; non-implemented resource families have no route-level tests yet. | `workspace B receives the same 404 for workspace A data across every implemented route`; `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
 | BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
 | BRL-21 | Missing | No all-or-nothing bulk API. | No named rule-complete acceptance test |
@@ -218,7 +218,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, auth-error, list, task dialog, board, notifications, activity feed, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (25 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, auth-error, list, task dialog, board, notifications, activity feed, project task relations, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (29 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -234,7 +234,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | T-02 | Partial | Same wrong-password message implemented; rate-limit/timing scenario absent. | No named end-to-end scenario |
 | T-03 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-04 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
-| T-05 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
+| T-05 | Done | A→B→C→A is refused with a clear cycle error and no rejected edge is stored; longer cycles are also covered. | `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
 | T-06 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-07 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
 | T-08 | Missing | No complete implementation/scenario matching the acceptance criterion. | No named end-to-end scenario |
@@ -254,9 +254,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | Status | Count |
 |---|---:|
-| Done | 13 |
-| Partial | 62 |
-| Missing | 153 |
+| Done | 18 |
+| Partial | 61 |
+| Missing | 149 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 

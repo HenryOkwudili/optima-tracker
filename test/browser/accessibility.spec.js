@@ -64,6 +64,10 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
       response.body = { comments: [] };
     } else if (path === `/api/tasks/${taskFixture.id}/history`) {
       response.body = { history: [] };
+    } else if (path === `/api/tasks/${taskFixture.id}/relations`) {
+      response.body = { relations: [], candidates: [] };
+    } else if (path === `/api/tasks/${taskFixture.id}/subtasks`) {
+      response.body = { subtasks: [] };
     } else if (path === '/api/tasks/activity') {
       response.body = { activity: [] };
     } else if (path === `/api/tasks/${taskFixture.id}/watch`) {
@@ -185,6 +189,12 @@ async function mockProjectApi(page, {
       };
       tasks.push(created);
       return send(201, { id: created.id, task: created, number: created.number, rev: tasks.length });
+    }
+    if (/^\/api\/tasks\/[^/]+\/relations$/.test(requestPath) && method === 'GET') {
+      return send(200, { relations: [], candidates: [] });
+    }
+    if (/^\/api\/tasks\/[^/]+\/subtasks$/.test(requestPath) && method === 'GET') {
+      return send(200, { subtasks: [] });
     }
     if (requestPath === `${projectRoot}/statuses` && method === 'POST') {
       const input = route.request().postDataJSON();
@@ -415,6 +425,10 @@ test('authenticated task deletion sends JSON and removes the task from the track
       response.body = { comments: [] };
     } else if (requestPath === `/api/tasks/${taskFixture.id}/history`) {
       response.body = { history: [] };
+    } else if (requestPath === `/api/tasks/${taskFixture.id}/relations`) {
+      response.body = { relations: [], candidates: [] };
+    } else if (requestPath === `/api/tasks/${taskFixture.id}/subtasks`) {
+      response.body = { subtasks: [] };
     } else if (requestPath === `/api/tasks/${taskFixture.id}` && request.method() === 'DELETE') {
       deleteContentType = request.headers()['content-type'];
       tasks = [];
@@ -510,6 +524,10 @@ test('project owners can create a project, manage statuses and labels, and add n
   await page.getByRole('button', { name: 'Add task' }).click();
   await expect(page.getByRole('cell', { name: 'OPS-1' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Prepare release' })).toBeVisible();
+  await page.getByRole('button', { name: 'Relations and subtasks' }).click();
+  await expect(page.getByText('No subtasks yet.')).toBeVisible();
+  await expect(page.getByText('No relations yet.')).toBeVisible();
+  await expectNoSeriousAxeViolations(page);
   await expectNoLegacyBranding(page);
 });
 

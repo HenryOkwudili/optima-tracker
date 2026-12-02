@@ -36,7 +36,9 @@ const SCHEMA = {
     parent: str(100),
     title: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 300,
     done: (v) => typeof v === 'boolean',
+    status: (v) => ['todo', 'doing', 'done'].includes(v),
     owner: str(80),
+    assigneeId: (v) => v === null || uuid(v),
     createdAt: ms,
   },
 };

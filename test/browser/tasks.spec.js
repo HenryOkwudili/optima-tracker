@@ -25,10 +25,12 @@ const taskFixture = {
   },
 };
 
-async function mockTaskApi(page, { role = 'owner', commentsError = false } = {}) {
+async function mockTaskApi(page, { role = 'owner', commentsError = false, subtasksErrorOnce = false } = {}) {
   const task = structuredClone(taskFixture);
   const tasks = [task];
   const comments = [];
+  const subtasks = [];
+  const relations = [];
   const history = [{
     id: 'history-0',
     actor_name: 'Alex',
@@ -39,6 +41,7 @@ async function mockTaskApi(page, { role = 'owner', commentsError = false } = {})
     created_at: new Date().toISOString(),
   }];
   let watching = false;
+  let subtaskRequests = 0;
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -100,6 +103,49 @@ async function mockTaskApi(page, { role = 'owner', commentsError = false } = {})
         created_at: new Date().toISOString(),
       }] });
     }
+    if (path === `/api/tasks/${task.id}/subtasks` && method === 'GET') {
+      subtaskRequests += 1;
+      if (subtasksErrorOnce && subtaskRequests <= 2) return send(500, { error: 'Could not load task subtasks.' });
+      return send(200, { subtasks });
+    }
+    if (path === `/api/tasks/${task.id}/subtasks` && method === 'POST') {
+      const input = request.postDataJSON();
+      const subtask = { id: `subtask-${subtasks.length + 1}`, parent: task.id, done: false, ...input };
+      subtasks.push(subtask);
+      return send(201, { subtask });
+    }
+    if (/^\/api\/tasks\/[^/]+\/subtasks\/[^/]+$/.test(path) && method === 'PATCH') {
+      const subtask = subtasks.find((item) => item.id === path.split('/').at(-1));
+      const changes = request.postDataJSON().data;
+      Object.assign(subtask, changes);
+      if (changes.status) subtask.done = changes.status === 'done';
+      return send(200, { subtask });
+    }
+    if (/^\/api\/tasks\/[^/]+\/subtasks\/[^/]+$/.test(path) && method === 'DELETE') {
+      const index = subtasks.findIndex((item) => item.id === path.split('/').at(-1));
+      subtasks.splice(index, 1);
+      return send(200, { ok: true });
+    }
+    if (path === `/api/tasks/${task.id}/relations` && method === 'GET') {
+      const search = new URL(request.url()).searchParams.get('q');
+      const candidates = search ? [{
+        id: 'other-task',
+        title: 'Other project task',
+        number: 'OPS-2',
+        projectKey: 'OPS',
+        projectName: 'Another project',
+      }] : [];
+      return send(200, { relations, candidates });
+    }
+    if (path === `/api/tasks/${task.id}/relations` && method === 'POST') {
+      const input = request.postDataJSON();
+      relations.push({ id: 'relation-1', type: input.type, otherTaskId: input.relatedTaskId, otherTitle: 'Other project task', otherNumber: 'OPS-2', otherProjectKey: 'OPS' });
+      return send(201, { relationId: 'relation-1' });
+    }
+    if (path === '/api/relations/relation-1' && method === 'DELETE') {
+      relations.splice(0, relations.length);
+      return send(200, { ok: true });
+    }
     if (path === `/api/tasks/${task.id}/watch` && method === 'PUT') {
       watching = request.postDataJSON().watching;
       return send(200, { watching });
@@ -136,7 +182,7 @@ for (const theme of ['light', 'dark']) {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Priority')).toHaveValue('urgent');
-    await expect(dialog.getByLabel('Assignee')).toHaveValue('user-2');
+    await expect(dialog.getByRole('combobox', { name: 'Assignee', exact: true })).toHaveValue('user-2');
     await expect(dialog.getByLabel('Estimate (minutes)')).toHaveValue('90');
     await expect(dialog.getByLabel('Story points')).toHaveValue('3.5');
     await expect(dialog.getByLabel('Reporter')).toHaveValue('Alex');
@@ -186,9 +232,11 @@ test('viewer can read a task but sees disabled editing and comment permission co
   await page.getByText('Review task fields').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Task name')).toBeDisabled();
-  await expect(dialog.getByLabel('Assignee')).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Assignee', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
   await expect(dialog.getByLabel('Add a comment')).toHaveCount(0);
+  await expect(dialog.getByText('Your workspace role allows read-only task access.', { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Add relation' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Watch task' })).toBeEnabled();
   await axeCheck(page);
   await page.keyboard.press('Escape');
@@ -201,6 +249,47 @@ test('task panel exposes API errors rather than presenting empty comments as suc
   await page.getByRole('button', { name: 'Show all dates' }).click();
   await page.getByText('Review task fields').click();
   await expect(page.getByRole('alert')).toContainText('Could not load task comments.');
+});
+
+test('task subtasks have status, assignee, rollup progress, and workspace relations', async ({ page }) => {
+  await mockTaskApi(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Show all dates' }).click();
+  await page.getByText('Review task fields').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+
+  await dialog.getByLabel('New subtask').fill('Prepare review');
+  await dialog.getByLabel('Subtask assignee').selectOption('user-2');
+  await dialog.getByRole('button', { name: 'Add subtask' }).click();
+  await expect(dialog.getByLabel('Status for Prepare review')).toHaveValue('todo');
+  await expect(dialog.getByLabel('Assignee for Prepare review')).toHaveValue('user-2');
+  await dialog.getByLabel('Status for Prepare review').selectOption('done');
+  await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+
+  await dialog.getByLabel('Relation type').selectOption('blocks');
+  await dialog.getByLabel('Find a task in this workspace').fill('Other');
+  const candidate = dialog.getByRole('option', { name: /Other project task/ });
+  await expect(candidate).toBeVisible();
+  await candidate.click();
+  await dialog.getByRole('button', { name: 'Add relation' }).click();
+  await expect(dialog.getByText('Other project task')).toBeVisible();
+  await expect(dialog.locator('li').getByText('Blocks', { exact: true })).toBeVisible();
+  await axeCheck(page);
+});
+
+test('task relationship load errors are visible and retryable', async ({ page }) => {
+  await mockTaskApi(page, { subtasksErrorOnce: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Show all dates' }).click();
+  await page.getByText('Review task fields').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText('Could not load task subtasks.');
+  await axeCheck(page);
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog.getByText('No subtasks yet.')).toBeVisible();
+  await expect(dialog.getByText('No relations yet.')).toBeVisible();
 });
 
 test('recent activity feed displays task field history using member names', async ({ page }) => {

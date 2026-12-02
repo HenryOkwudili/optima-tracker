@@ -71,8 +71,6 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
   const {
     addOption,
-    addSubtask: addSubtaskData,
-    deleteSubtask: deleteSubtaskData,
     deleteTask: removeTask,
     labels,
     members,
@@ -87,7 +85,6 @@ export default function App() {
     subtasks,
     syncStatus,
     tasks,
-    updateSubtask: updateSubtaskData,
     updateTask: updateTaskData,
     workstreams,
   } = useTrackerData(authWorkspace?.id);
@@ -189,34 +186,6 @@ export default function App() {
     try {
       await removeTask(selectedTask.id);
       setSelectedTask(null);
-    } catch (error) {
-      setNotice(error.message);
-    }
-  }
-
-  async function addSubtask(title) {
-    if (!selectedTask?.id || !canWrite) return;
-    try {
-      await addSubtaskData(selectedTask.id, title);
-    } catch (error) {
-      setNotice(error.message);
-      throw error;
-    }
-  }
-
-  async function updateSubtask(subtask, changes) {
-    if (!canWrite) return;
-    try {
-      await updateSubtaskData(subtask.id, changes);
-    } catch (error) {
-      setNotice(error.message);
-    }
-  }
-
-  async function deleteSubtask(subtask) {
-    if (!canWrite || !window.confirm(`Delete subtask "${subtask.title}"?`)) return;
-    try {
-      await deleteSubtaskData(subtask.id);
     } catch (error) {
       setNotice(error.message);
     }
@@ -498,18 +467,15 @@ export default function App() {
         defaultDay={allDays ? toDateInput() : date}
         labels={labels}
         members={members}
-        onAddSubtask={addSubtask}
         onClose={closeTask}
         onDelete={deleteTask}
-        onDeleteSubtask={deleteSubtask}
+        onDataChanged={refresh}
         onToggleWatch={(watching) => setWatching(selectedTask.id, watching)}
         optionsLoading={optionsLoading}
         onSave={saveTask}
-        onUpdateSubtask={updateSubtask}
         owners={owners}
         saving={saving}
         workspaceId={authWorkspace.id}
-        subtasks={subtasks.filter((subtask) => subtask.parent === selectedTask.id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))}
         task={selectedTask}
         workstreams={workstreams}
       />}

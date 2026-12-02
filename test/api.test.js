@@ -74,6 +74,25 @@ async function createProjectFixture(name = 'Project module') {
   };
 }
 
+async function createProjectInWorkspace(fixture, name) {
+  const key = `R${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const response = await api('POST', `/api/workspaces/${fixture.workspaceId}/projects`, {
+    body: { name, key, colour: '#4A7A0A', description: '', leadId: fixture.ownerId },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(response.status, 201);
+  return response.json.project;
+}
+
+async function createProjectTask(fixture, project, title) {
+  const response = await api('POST', `/api/workspaces/${fixture.workspaceId}/projects/${project.id}/tasks`, {
+    body: { data: task({ title }) },
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(response.status, 201);
+  return { ...response.json.task, id: response.json.id };
+}
+
 async function addWorkspaceRole(workspaceId, role, prefix) {
   const suffix = crypto.randomBytes(4).toString('hex');
   const inserted = await pool.query(
@@ -92,6 +111,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      task_relations,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
       invitations, password_resets, sessions, workspace_members, workspaces,
@@ -1442,4 +1462,145 @@ test('task comments and deletion enforce roles and workspace-scoped 404s', async
     headers: { Cookie: member.cookie },
   });
   assert.equal(ownDelete.status, 200);
+});
+
+test('subtasks support status, workspace-member assignees, progress rollup, and scoped access', async () => {
+  const fixture = await createProjectFixture('Subtask module');
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Parent across project API');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+  const created = await api('POST', `/api/tasks/${taskRecord.id}/subtasks`, {
+    body: { title: 'Review acceptance', status: 'doing', assigneeId: fixture.ownerId },
+    headers,
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.subtask.status, 'doing');
+  assert.equal(created.json.subtask.done, false);
+
+  const fetched = await api('GET', `/api/tasks/${taskRecord.id}/subtasks`, { headers });
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.json.subtasks[0].assigneeName, 'Owner');
+  assert.equal(fetched.json.subtasks[0].status, 'doing');
+  const completed = await api('PATCH', `/api/tasks/${taskRecord.id}/subtasks/${created.json.subtask.id}`, {
+    body: { data: { status: 'done' } },
+    headers,
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(completed.json.subtask.done, true);
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'subtask-read');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  assert.equal((await api('GET', `/api/tasks/${taskRecord.id}/subtasks`, { headers: viewerHeaders })).status, 200);
+  assert.equal((await api('PATCH', `/api/tasks/${taskRecord.id}/subtasks/${created.json.subtask.id}`, {
+    body: { data: { title: 'Denied update' } },
+    headers: viewerHeaders,
+  })).status, 403);
+
+  const foreignWorkspace = await createProjectFixture('Subtask isolation');
+  const foreignHeaders = { Cookie: foreignWorkspace.ownerCookie, 'X-Workspace-Id': foreignWorkspace.workspaceId };
+  const foreign = await api('GET', `/api/tasks/${taskRecord.id}/subtasks`, { headers: foreignHeaders });
+  const unknown = await api('GET', '/api/tasks/unknown-subtask-parent/subtasks', { headers: foreignHeaders });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.json, unknown.json);
+});
+
+test('relations work across same-workspace projects, display direction, and reject every blocking cycle', async () => {
+  const fixture = await createProjectFixture('Relations module');
+  const otherProject = await createProjectInWorkspace(fixture, 'Relations across projects');
+  const [first, second, third] = await Promise.all([
+    createProjectTask(fixture, fixture.project, 'First relation task'),
+    createProjectTask(fixture, otherProject, 'Second relation task'),
+    createProjectTask(fixture, fixture.project, 'Third relation task'),
+  ]);
+  const extendedChain = await Promise.all(Array.from({ length: 4 }, (_, index) => (
+    createProjectTask(fixture, index % 2 ? otherProject : fixture.project, `Blocking chain ${index + 4}`)
+  )));
+  const chain = [first, second, third, ...extendedChain];
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+  const addRelation = (taskId, body, requestHeaders = headers) => api(
+    'POST',
+    `/api/tasks/${taskId}/relations`,
+    { body, headers: requestHeaders },
+  );
+  const firstEdge = await addRelation(first.id, { relatedTaskId: second.id, type: 'blocks' });
+  assert.equal(firstEdge.status, 201);
+  assert.ok(firstEdge.json.relationId);
+  assert.equal((await addRelation(second.id, { relatedTaskId: third.id, type: 'blocks' })).status, 201);
+  const rejectedShortCycle = await addRelation(third.id, { relatedTaskId: first.id, type: 'blocks' });
+  assert.equal(rejectedShortCycle.status, 400);
+  assert.match(rejectedShortCycle.json.error, /cycle/i);
+  const rejectedShortEdge = await pool.query(
+    `SELECT 1 FROM task_relations WHERE workspace_id=$1 AND source_task_id=$2 AND target_task_id=$3`,
+    [fixture.workspaceId, third.id, first.id],
+  );
+  assert.equal(rejectedShortEdge.rowCount, 0);
+  for (let index = 2; index < chain.length - 1; index++) {
+    assert.equal((await addRelation(chain[index].id, { relatedTaskId: chain[index + 1].id, type: 'blocks' })).status, 201);
+  }
+  const rejectedCycle = await addRelation(chain.at(-1).id, { relatedTaskId: first.id, type: 'blocks' });
+  assert.equal(rejectedCycle.status, 400);
+  assert.match(rejectedCycle.json.error, /cycle/i);
+  const rejectedEdge = await pool.query(
+    `SELECT 1 FROM task_relations WHERE workspace_id=$1 AND source_task_id=$2 AND target_task_id=$3`,
+    [fixture.workspaceId, chain.at(-1).id, first.id],
+  );
+  assert.equal(rejectedEdge.rowCount, 0);
+  assert.equal((await addRelation(first.id, { relatedTaskId: first.id, type: 'related_to' })).status, 400);
+  assert.equal((await addRelation(first.id, { relatedTaskId: second.id, type: 'unknown' })).status, 400);
+  assert.equal((await addRelation(first.id, { relatedTaskId: second.id, type: 'blocks' })).status, 409);
+
+  const blockedBy = await api('GET', `/api/tasks/${second.id}/relations`, { headers });
+  assert.ok(blockedBy.json.relations.some((relation) => relation.type === 'blocked_by' && relation.otherTaskId === first.id));
+  assert.ok(blockedBy.json.relations.some((relation) => relation.type === 'blocks' && relation.otherTaskId === third.id));
+  const candidates = await api('GET', `/api/tasks/${first.id}/relations?q=Second`, { headers });
+  assert.ok(candidates.json.candidates.some((candidate) => candidate.id === second.id));
+  assert.equal(candidates.json.candidates.find((candidate) => candidate.id === second.id).projectKey, otherProject.key);
+
+  const related = await addRelation(first.id, { relatedTaskId: third.id, type: 'related_to' });
+  const duplicate = await addRelation(first.id, { relatedTaskId: third.id, type: 'duplicates' });
+  assert.equal(related.status, 201);
+  assert.equal(duplicate.status, 201);
+  const thirdRelations = await api('GET', `/api/tasks/${third.id}/relations`, { headers });
+  assert.ok(thirdRelations.json.relations.some((relation) => relation.type === 'related_to' && relation.otherTaskId === first.id));
+  assert.ok(thirdRelations.json.relations.some((relation) => relation.type === 'duplicated_by' && relation.otherTaskId === first.id));
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'relation-read');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  assert.equal((await api('GET', `/api/tasks/${first.id}/relations`, { headers: viewerHeaders })).status, 200);
+  assert.equal((await addRelation(first.id, { relatedTaskId: third.id, type: 'related_to' }, viewerHeaders)).status, 403);
+  assert.equal((await api('DELETE', `/api/relations/${firstEdge.json.relationId}`, { headers: viewerHeaders })).status, 403);
+
+  const relationAudit = await pool.query(
+    `SELECT count(*)::int AS count FROM audit_log
+     WHERE workspace_id=$1 AND action='create_task_relation' AND target_id=$2`,
+    [fixture.workspaceId, firstEdge.json.relationId],
+  );
+  assert.equal(relationAudit.rows[0].count, 1);
+  const relationEvent = await pool.query(
+    `SELECT e.event_type,o.destination FROM domain_events e
+     JOIN domain_outbox o ON o.event_id=e.id
+     WHERE e.workspace_id=$1 AND e.event_type='task.relation_added'
+       AND e.aggregate_id=$2`,
+    [fixture.workspaceId, first.id],
+  );
+  assert.ok(relationEvent.rows.some((event) => event.destination === 'domain'));
+
+  const foreignWorkspace = await createProjectFixture('Relation isolation');
+  const foreignTask = await createProjectTask(foreignWorkspace, foreignWorkspace.project, 'Foreign relation task');
+  const foreignHeaders = { Cookie: foreignWorkspace.ownerCookie, 'X-Workspace-Id': foreignWorkspace.workspaceId };
+  const foreignSource = await api('GET', `/api/tasks/${first.id}/relations`, { headers: foreignHeaders });
+  const unknownSource = await api('GET', '/api/tasks/unknown-relation-task/relations', { headers: foreignHeaders });
+  assert.equal(foreignSource.status, 404);
+  assert.deepEqual(foreignSource.json, unknownSource.json);
+  const foreignTarget = await api('POST', `/api/tasks/${foreignTask.id}/relations`, {
+    body: { relatedTaskId: first.id, type: 'blocks' },
+    headers: foreignHeaders,
+  });
+  const unknownTarget = await api('POST', `/api/tasks/${foreignTask.id}/relations`, {
+    body: { relatedTaskId: 'unknown-relation-task', type: 'blocks' },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreignTarget.status, 404);
+  assert.deepEqual(foreignTarget.json, unknownTarget.json);
+
+  assert.equal((await api('DELETE', `/api/relations/${firstEdge.json.relationId}`, { headers })).status, 200);
 });

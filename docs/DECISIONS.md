@@ -30,9 +30,9 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 27 named `node:test` cases exist (25 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
-- Browser tests: 27 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows and activity feed; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
-- Accessibility: axe-core runs 25 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, task panel/activity feed and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 29 named `node:test` cases exist (27 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
+- Browser tests: 29 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows, subtasks/relations and activity feed; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 29 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, task panel/activity feed, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
@@ -42,7 +42,11 @@ FR-PRJ-01 through FR-PRJ-06 were all missing from `backup/pre-copilot`: that bas
 
 ## TSK Must module (2 December 2026)
 
-TSK Must coverage adds validated dates, assignees, estimates and story points, append-only field history, comments, watcher state, labels, safe Markdown, keyboard/board/command-palette creation paths, and a workspace-scoped activity feed. Tests and migration `007_task_must_foundations.sql` cover the new persistence and UI behavior. `FR-TSK-07` remains Partial because task file lifecycle is not implemented; TSK Should/Could items remain deferred. The full build, all 27 API tests (25 PostgreSQL-backed), all 27 browser tests, and all 25 axe scans pass with no serious or critical accessibility findings.
+TSK Must coverage adds validated dates, assignees, estimates and story points, append-only field history, comments, watcher state, labels, safe Markdown, keyboard/board/command-palette creation paths, and a workspace-scoped activity feed. Tests and migration `007_task_must_foundations.sql` cover the new persistence and UI behavior. `FR-TSK-07` remains Partial because task file lifecycle is not implemented; TSK Should/Could items remain deferred. The full build, all 29 node tests (27 PostgreSQL-backed), all 29 browser tests, and all 29 axe scans pass with no serious or critical accessibility findings.
+
+## REL Must module (2 December 2026)
+
+`FR-REL-01..03` were partially implemented or missing in the TSK baseline: tasks had only legacy free-text subtasks, with no persisted status/assignee roll-up or task relation graph. Migration `008_rel_must_foundations.sql` adds same-workspace task relations; scoped APIs now create/update/delete one-level subtasks and directional relations across projects, with transactional audit/outbox events and recursive blocking-cycle prevention serialized per workspace. The tracker task dialog and project task table expose the workflows with loading, empty, retryable error, and read-only states. Named PostgreSQL and browser tests cover each Must requirement; `BRL-10` and `T-05` are now test-backed. REL Should/Could requirements remain deferred.
 
 ## Legacy workspace backfill
 

@@ -1,7 +1,10 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { write } = require('../db/write');
 const { recordTaskHistory } = require('../domain/task-history');
+const { clean } = require('../domain/validation');
+const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WRITER_ROLES = ['member', 'admin', 'owner'];
@@ -52,6 +55,436 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
       if (!member.rowCount) throw Object.assign(new Error('Every assignee must be a workspace member.'), { status: 400 });
     }
   }
+
+  app.get('/api/tasks/:taskId/subtasks', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task) return;
+    try {
+      const { rows } = await pool.query(
+        `SELECT d.id,d.data,u.display_name AS assignee_name
+         FROM docs d
+         LEFT JOIN workspace_members wm
+           ON wm.workspace_id=d.workspace_id AND wm.user_id::text=d.data->>'assigneeId'
+         LEFT JOIN users u ON u.id=wm.user_id
+         WHERE d.coll='subtasks' AND d.workspace_id=$1 AND d.project_id=$2
+           AND d.data->>'parent'=$3 AND d.deleted_at IS NULL
+         ORDER BY d.created_at,d.id`,
+        [task.workspace_id, task.project_id, task.id],
+      );
+      res.json({
+        subtasks: rows.map((row) => ({
+          id: row.id,
+          ...row.data,
+          status: row.data.status || (row.data.done ? 'done' : 'todo'),
+          assigneeName: row.assignee_name || '',
+        })),
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not load task subtasks.' });
+    }
+  });
+
+  app.post('/api/tasks/:taskId/subtasks', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const status = req.body?.status === undefined ? 'todo' : req.body.status;
+    const assigneeId = req.body?.assigneeId ?? null;
+    const parsed = clean('subtasks', {
+      parent: task.id,
+      title,
+      status,
+      done: status === 'done',
+      owner: '',
+      assigneeId,
+      createdAt: Date.now(),
+    }, true);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    try {
+      const { result } = await write(pool, async (client) => {
+        await verifyAssignees(client, task.workspace_id, assigneeId ? [assigneeId] : []);
+        const id = crypto.randomBytes(9).toString('base64url');
+        await client.query(
+          `INSERT INTO docs (coll,id,data,project_id,workspace_id,created_by)
+           VALUES ('subtasks',$1,$2,$3,$4,$5)`,
+          [id, JSON.stringify(parsed.data), task.project_id, task.workspace_id, req.user.id],
+        );
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'subtask_added',
+          changes: [{ field: 'subtask', after: { id, title, status } }],
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'create_subtask',
+          targetType: 'task',
+          targetId: task.id,
+          detail: { subtaskId: id, title, status },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.subtask_added',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { subtaskId: id, title },
+          destination: 'domain',
+        });
+        return { id, ...parsed.data };
+      });
+      res.status(201).json({ subtask: result });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      console.error(error);
+      res.status(500).json({ error: 'Could not create task subtask.' });
+    }
+  });
+
+  app.patch('/api/tasks/:taskId/subtasks/:subtaskId', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    const parsed = clean('subtasks', req.body?.data, false);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const changes = parsed.data;
+    if (Object.hasOwn(changes, 'parent') || !Object.keys(changes).length) {
+      return res.status(400).json({ error: 'Choose subtask fields to update.' });
+    }
+    if (Object.hasOwn(changes, 'status')) changes.done = changes.status === 'done';
+    else if (Object.hasOwn(changes, 'done')) changes.status = changes.done ? 'done' : 'todo';
+    try {
+      const { result } = await write(pool, async (client) => {
+        const selected = await client.query(
+          `SELECT id,data FROM docs
+           WHERE coll='subtasks' AND id=$1 AND workspace_id=$2 AND project_id=$3
+             AND data->>'parent'=$4 AND deleted_at IS NULL FOR UPDATE`,
+          [req.params.subtaskId, task.workspace_id, task.project_id, task.id],
+        );
+        if (!selected.rowCount) return null;
+        if (Object.hasOwn(changes, 'assigneeId') && changes.assigneeId) {
+          await verifyAssignees(client, task.workspace_id, [changes.assigneeId]);
+        }
+        await client.query(
+          `UPDATE docs SET data=data || $1::jsonb,updated_at=now()
+           WHERE coll='subtasks' AND id=$2 AND workspace_id=$3 AND project_id=$4`,
+          [JSON.stringify(changes), req.params.subtaskId, task.workspace_id, task.project_id],
+        );
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'subtask_updated',
+          changes: Object.entries(changes).map(([field, value]) => ({
+            field: `subtask.${field}`,
+            before: selected.rows[0].data[field] ?? null,
+            after: value,
+          })),
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'update_subtask',
+          targetType: 'task',
+          targetId: task.id,
+          detail: { subtaskId: req.params.subtaskId, changes },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.subtask_updated',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { subtaskId: req.params.subtaskId, changes },
+          destination: 'domain',
+        });
+        return { id: req.params.subtaskId, ...selected.rows[0].data, ...changes };
+      });
+      if (!result) return res.status(404).json({ error: 'That subtask was not found.' });
+      res.json({ subtask: result });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      console.error(error);
+      res.status(500).json({ error: 'Could not update task subtask.' });
+    }
+  });
+
+  app.delete('/api/tasks/:taskId/subtasks/:subtaskId', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    try {
+      const { result } = await write(pool, async (client) => {
+        const removed = await client.query(
+          `UPDATE docs SET deleted_at=now(),purge_at=now()+interval '30 days',deleted_by=$1
+           WHERE coll='subtasks' AND id=$2 AND workspace_id=$3 AND project_id=$4
+             AND data->>'parent'=$5 AND deleted_at IS NULL
+           RETURNING data`,
+          [req.user.id, req.params.subtaskId, task.workspace_id, task.project_id, task.id],
+        );
+        if (!removed.rowCount) return false;
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'subtask_removed',
+          changes: [{ field: 'subtask', before: { id: req.params.subtaskId, title: removed.rows[0].data.title } }],
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'delete_subtask',
+          targetType: 'task',
+          targetId: task.id,
+          detail: { subtaskId: req.params.subtaskId },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.subtask_removed',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { subtaskId: req.params.subtaskId },
+          destination: 'domain',
+        });
+        return true;
+      });
+      if (!result) return res.status(404).json({ error: 'That subtask was not found.' });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not remove task subtask.' });
+    }
+  });
+
+  app.get('/api/tasks/:taskId/relations', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task) return;
+    try {
+      const { rows: relations } = await pool.query(
+        `SELECT r.id,
+                CASE
+                  WHEN r.source_task_id=$1 THEN r.relation_type
+                  WHEN r.relation_type='blocks' THEN 'blocked_by'
+                  WHEN r.relation_type='duplicates' THEN 'duplicated_by'
+                  ELSE r.relation_type
+                END AS type,
+                other.id AS other_task_id,other.data->>'title' AS other_title,
+                other.data->>'number' AS other_number,p.project_key AS other_project_key
+         FROM task_relations r
+         JOIN docs source_task ON source_task.coll='tasks'
+           AND source_task.id=r.source_task_id AND source_task.workspace_id=r.workspace_id
+         JOIN docs target_task ON target_task.coll='tasks'
+           AND target_task.id=r.target_task_id AND target_task.workspace_id=r.workspace_id
+         JOIN docs other ON other.coll='tasks' AND other.workspace_id=r.workspace_id
+           AND other.id=CASE WHEN r.source_task_id=$1 THEN r.target_task_id ELSE r.source_task_id END
+         JOIN projects p ON p.id::text=other.project_id AND p.workspace_id=other.workspace_id
+         WHERE r.workspace_id=$2 AND (r.source_task_id=$1 OR r.target_task_id=$1)
+           AND source_task.deleted_at IS NULL AND target_task.deleted_at IS NULL
+         ORDER BY r.created_at,r.id`,
+        [task.id, task.workspace_id],
+      );
+      const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      let candidates = [];
+      if (query.length >= 2) {
+        const found = await pool.query(
+          `SELECT d.id,d.data->>'title' AS title,d.data->>'number' AS number,
+                  p.project_key,p.name AS project_name
+           FROM docs d JOIN projects p ON p.id::text=d.project_id AND p.workspace_id=d.workspace_id
+           WHERE d.coll='tasks' AND d.workspace_id=$1 AND d.id<>$2 AND d.deleted_at IS NULL
+             AND (d.data->>'title' ILIKE $3 OR d.data->>'number' ILIKE $3
+                  OR p.project_key ILIKE $3)
+           ORDER BY p.project_key,d.project_number NULLS LAST,d.id LIMIT 50`,
+          [task.workspace_id, task.id, `%${query}%`],
+        );
+        candidates = found.rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          number: row.number || '',
+          projectKey: row.project_key,
+          projectName: row.project_name,
+        }));
+      }
+      res.json({ relations: relations.map((row) => ({
+        id: row.id,
+        type: row.type,
+        otherTaskId: row.other_task_id,
+        otherTitle: row.other_title || '',
+        otherNumber: row.other_number || '',
+        otherProjectKey: row.other_project_key,
+      })), candidates });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not load task relations.' });
+    }
+  });
+
+  app.post('/api/tasks/:taskId/relations', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    const requestedType = req.body?.type;
+    const relatedTaskId = typeof req.body?.relatedTaskId === 'string' ? req.body.relatedTaskId : '';
+    if (!['blocks', 'blocked_by', 'related_to', 'duplicates'].includes(requestedType)
+      || !relatedTaskId || relatedTaskId.length > 100) {
+      return res.status(400).json({ error: 'Choose a relation type and a valid task.' });
+    }
+    if (relatedTaskId === task.id) {
+      return res.status(400).json({ error: 'A task cannot be related to itself.' });
+    }
+    try {
+      const { result } = await write(pool, async (client) => {
+        const related = await client.query(
+          `SELECT id,project_id FROM docs
+           WHERE coll='tasks' AND id=$1 AND workspace_id=$2 AND deleted_at IS NULL`,
+          [relatedTaskId, task.workspace_id],
+        );
+        if (!related.rowCount) return { status: 404 };
+        let sourceTaskId = task.id;
+        let sourceProjectId = task.project_id;
+        let targetTaskId = related.rows[0].id;
+        let targetProjectId = related.rows[0].project_id;
+        let relationType = requestedType === 'related_to' ? 'related_to'
+          : requestedType === 'duplicates' ? 'duplicates' : 'blocks';
+        if (requestedType === 'blocked_by') {
+          sourceTaskId = related.rows[0].id;
+          sourceProjectId = related.rows[0].project_id;
+          targetTaskId = task.id;
+          targetProjectId = task.project_id;
+        } else if (relationType === 'related_to' && sourceTaskId > targetTaskId) {
+          [sourceTaskId, targetTaskId] = [targetTaskId, sourceTaskId];
+          [sourceProjectId, targetProjectId] = [targetProjectId, sourceProjectId];
+        }
+        await client.query('SELECT id FROM workspaces WHERE id=$1 FOR UPDATE', [task.workspace_id]);
+        if (relationType === 'blocks') {
+          const cycle = await client.query(
+            `WITH RECURSIVE reachable(task_id) AS (
+               SELECT $1::text
+               UNION
+               SELECT relation.target_task_id
+               FROM task_relations relation
+               JOIN reachable ON relation.source_task_id=reachable.task_id
+               WHERE relation.workspace_id=$3 AND relation.relation_type='blocks'
+             )
+             SELECT EXISTS (SELECT 1 FROM reachable WHERE task_id=$2) AS cycle`,
+            [targetTaskId, sourceTaskId, task.workspace_id],
+          );
+          if (cycle.rows[0].cycle) return { status: 400, error: 'This blocking relation would create a cycle.' };
+        }
+        const inserted = await client.query(
+          `INSERT INTO task_relations
+             (workspace_id,source_task_id,source_project_id,target_task_id,target_project_id,
+              relation_type,created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (workspace_id,source_task_id,target_task_id,relation_type) DO NOTHING
+           RETURNING id`,
+          [task.workspace_id, sourceTaskId, sourceProjectId, targetTaskId, targetProjectId, relationType, req.user.id],
+        );
+        if (!inserted.rowCount) return { status: 409, error: 'That relation already exists.' };
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'relation_added',
+          changes: [{ field: 'relation', after: { id: inserted.rows[0].id, type: requestedType, relatedTaskId } }],
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'create_task_relation',
+          targetType: 'task_relation',
+          targetId: inserted.rows[0].id,
+          detail: { taskId: task.id, relatedTaskId, type: requestedType },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.relation_added',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { relationId: inserted.rows[0].id, relatedTaskId, type: requestedType },
+          destination: 'domain',
+        });
+        return { status: 201, relationId: inserted.rows[0].id };
+      });
+      if (result.status !== 201) return res.status(result.status).json({ error: result.error || 'That task was not found.' });
+      res.status(201).json({ relationId: result.relationId });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not create task relation.' });
+    }
+  });
+
+  app.delete('/api/relations/:relationId', requireUser, async (req, res) => {
+    const workspaceId = req.get('x-workspace-id') || '';
+    if (!UUID_PATTERN.test(workspaceId) || !UUID_PATTERN.test(req.params.relationId)) {
+      return res.status(404).json({ error: 'That relation was not found.' });
+    }
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership) return res.status(404).json({ error: 'That relation was not found.' });
+    if (!WRITER_ROLES.includes(membership.role)) {
+      return res.status(403).json({ error: 'You do not have permission to change this task.' });
+    }
+    try {
+      const { result } = await write(pool, async (client) => {
+        const selected = await client.query(
+          `SELECT r.*,source.data->>'title' AS source_title
+           FROM task_relations r
+           JOIN docs source ON source.coll='tasks' AND source.id=r.source_task_id
+             AND source.workspace_id=r.workspace_id AND source.project_id=r.source_project_id
+           JOIN docs target ON target.coll='tasks' AND target.id=r.target_task_id
+             AND target.workspace_id=r.workspace_id AND target.project_id=r.target_project_id
+           WHERE r.id=$1 AND r.workspace_id=$2
+             AND source.deleted_at IS NULL AND target.deleted_at IS NULL
+           FOR UPDATE OF r`,
+          [req.params.relationId, workspaceId],
+        );
+        if (!selected.rowCount) return false;
+        const relation = selected.rows[0];
+        await client.query('DELETE FROM task_relations WHERE id=$1', [relation.id]);
+        await recordTaskHistory(client, {
+          taskId: relation.source_task_id,
+          workspaceId,
+          projectId: relation.source_project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'relation_removed',
+          changes: [{ field: 'relation', before: { id: relation.id, type: relation.relation_type } }],
+        });
+        await recordAuditEvent(client, {
+          workspaceId,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'delete_task_relation',
+          targetType: 'task_relation',
+          targetId: relation.id,
+          detail: { sourceTaskId: relation.source_task_id, targetTaskId: relation.target_task_id },
+        });
+        await emitDomainEvent(client, {
+          workspaceId,
+          eventType: 'task.relation_removed',
+          aggregateType: 'task',
+          aggregateId: relation.source_task_id,
+          payload: { relationId: relation.id },
+          destination: 'domain',
+        });
+        return true;
+      });
+      if (!result) return res.status(404).json({ error: 'That relation was not found.' });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not remove task relation.' });
+    }
+  });
 
   app.put('/api/tasks/:taskId/assignees', requireUser, async (req, res) => {
     const task = await loadScopedTask(req, res);
