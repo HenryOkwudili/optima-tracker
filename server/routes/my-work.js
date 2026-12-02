@@ -2,17 +2,7 @@
 
 const WRITER_ROLES = new Set(['member', 'admin', 'owner']);
 const FINISHED = new Set(['done', 'merged', 'closed']);
-
-function localDate(timeZone, date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
+const { localDate } = require('../domain/dates');
 
 function shapeTask(row) {
   const task = row.data;
@@ -61,7 +51,7 @@ module.exports = function registerMyWorkRoutes(app, { pool, requireUser }) {
        LEFT JOIN task_assignees ta
          ON ta.task_id=d.id AND ta.workspace_id=d.workspace_id AND ta.user_id=$1
        LEFT JOIN sprint_task_assignments sa
-         ON sa.task_id=d.id AND sa.workspace_id=d.workspace_id AND sa.project_id=d.project_id
+         ON sa.coll='tasks' AND sa.task_id=d.id AND sa.workspace_id=d.workspace_id AND sa.project_id=d.project_id
        WHERE d.coll='tasks' AND d.deleted_at IS NULL
          AND p.deleted_at IS NULL
          AND (ta.user_id IS NOT NULL OR d.data->>'assigneeId'=$1::text)

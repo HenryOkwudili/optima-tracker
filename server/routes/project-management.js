@@ -4,6 +4,7 @@ const { write } = require('../db/write');
 const { clean } = require('../domain/validation');
 const { FIELD_TYPES, normalizeChoices } = require('../domain/custom-fields');
 const { validateTaskParent } = require('../domain/task-hierarchy');
+const { localDate } = require('../domain/dates');
 const { recordTaskHistory, taskCreationChanges } = require('../domain/task-history');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
@@ -11,6 +12,7 @@ const PROJECT_PATH = '/api/workspaces/:workspaceId/projects/:projectId';
 const ADMIN_ROLES = ['admin', 'owner'];
 const MEMBER_ROLES = ['member', 'admin', 'owner'];
 const ALL_ROLES = ['viewer', ...MEMBER_ROLES];
+const FINISHED_STATUSES = new Set(['done', 'merged', 'closed']);
 const KEY_PATTERN = /^[A-Z][A-Z0-9]{1,7}$/;
 const COLOUR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,6 +31,12 @@ function validDate(value) {
     && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function addDays(date, days) {
+  const result = new Date(`${date}T00:00:00.000Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
 }
 
 function sendDatabaseError(res, error, fallback, constraintMessages = {}) {
@@ -67,6 +75,20 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
       next();
     });
   };
+
+  async function assignSubtasksToSprint(client, { taskId, workspaceId, projectId, sprintId }) {
+    await client.query(
+      `INSERT INTO sprint_task_assignments
+         (coll,task_id,workspace_id,project_id,sprint_id,position)
+       SELECT 'subtasks',d.id,d.workspace_id,d.project_id,$4::uuid,0
+       FROM docs d
+       WHERE d.coll='subtasks' AND d.workspace_id=$2 AND d.project_id=$3
+         AND d.data->>'parent'=$1 AND d.deleted_at IS NULL
+       ON CONFLICT (workspace_id,project_id,task_id)
+       DO UPDATE SET sprint_id=EXCLUDED.sprint_id,position=EXCLUDED.position,updated_at=now()`,
+      [taskId, workspaceId, projectId, sprintId],
+    );
+  }
 
   async function getProjectDetails(projectId) {
     const [statuses, labels, customFields] = await Promise.all([
@@ -1131,7 +1153,8 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
     async (req, res) => {
       try {
         const { rows } = await pool.query(
-          `SELECT id,workspace_id,project_id,name,goal,start_date,end_date,state,created_at,updated_at
+          `SELECT id,workspace_id,project_id,name,goal,start_date,end_date,state,
+                  completed_at,completed_snapshot,created_at,updated_at
            FROM project_sprints WHERE workspace_id=$1 AND project_id=$2
            ORDER BY CASE state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,
              start_date NULLS LAST,created_at,id`,
@@ -1145,10 +1168,359 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
             startDate: row.start_date?.toISOString?.().slice(0, 10) || row.start_date || null,
             endDate: row.end_date?.toISOString?.().slice(0, 10) || row.end_date || null,
             state: row.state,
+            completedAt: row.completed_at,
+            snapshot: row.completed_snapshot,
           })),
         });
       } catch (error) {
         sendDatabaseError(res, error, 'Could not load project sprints.');
+      }
+    },
+  );
+
+  app.patch(
+    `${PROJECT_PATH}/sprints/:sprintId`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      const input = req.body || {};
+      if (!['name', 'goal', 'startDate', 'endDate'].some((key) => Object.hasOwn(input, key))) {
+        return res.status(400).json({ error: 'Choose sprint details to update.' });
+      }
+      if (Object.hasOwn(input, 'name') && !validName(input.name, 100)) {
+        return res.status(400).json({ error: 'Sprint name must contain 1 to 100 characters.' });
+      }
+      if (Object.hasOwn(input, 'goal') && (typeof input.goal !== 'string' || input.goal.length > 2000)) {
+        return res.status(400).json({ error: 'Sprint goal must be 2000 characters or fewer.' });
+      }
+      for (const key of ['startDate', 'endDate']) {
+        if (Object.hasOwn(input, key) && !validDate(input[key])) {
+          return res.status(400).json({ error: 'Use valid sprint dates in YYYY-MM-DD format.' });
+        }
+      }
+      try {
+        const { result, rev } = await write(pool, async (client) => {
+          await client.query('SELECT id FROM projects WHERE id=$1 AND workspace_id=$2 FOR UPDATE', [
+            req.project.id,
+            req.project.workspace_id,
+          ]);
+          const selected = await client.query(
+            `SELECT id,name,goal,start_date,end_date,state
+             FROM project_sprints
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3 FOR UPDATE`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id],
+          );
+          if (!selected.rowCount) return { status: 404 };
+          const sprint = selected.rows[0];
+          if (sprint.state === 'completed') return { status: 409 };
+          const startDate = Object.hasOwn(input, 'startDate') ? input.startDate || null : sprint.start_date;
+          const endDate = Object.hasOwn(input, 'endDate') ? input.endDate || null : sprint.end_date;
+          if (startDate && endDate && endDate < startDate) {
+            return { status: 400, error: 'Sprint end date cannot precede its start date.' };
+          }
+          const updated = await client.query(
+            `UPDATE project_sprints
+             SET name=$4,goal=$5,start_date=$6,end_date=$7,updated_at=now()
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3
+             RETURNING id,name,goal,start_date,end_date,state`,
+            [
+              req.params.sprintId,
+              req.project.workspace_id,
+              req.project.id,
+              Object.hasOwn(input, 'name') ? input.name.trim() : sprint.name,
+              Object.hasOwn(input, 'goal') ? input.goal : sprint.goal,
+              startDate,
+              endDate,
+            ],
+          );
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'update_sprint',
+            targetType: 'sprint',
+            targetId: req.params.sprintId,
+            detail: { projectId: req.project.id },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'sprint.updated',
+            aggregateType: 'sprint',
+            aggregateId: req.params.sprintId,
+            payload: { projectId: req.project.id },
+            destination: 'domain',
+          });
+          return { status: 200, sprint: updated.rows[0] };
+        });
+        if (result.status === 404) return res.status(404).json({ error: 'That sprint was not found.' });
+        if (result.status === 409) return res.status(409).json({ error: 'Completed sprints are read-only.' });
+        if (result.status === 400) return res.status(400).json({ error: result.error });
+        res.json({ sprint: result.sprint, rev });
+      } catch (error) {
+        sendDatabaseError(res, error, 'Could not update the sprint.');
+      }
+    },
+  );
+
+  app.delete(
+    `${PROJECT_PATH}/sprints/:sprintId`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      try {
+        const { result, rev } = await write(pool, async (client) => {
+          await client.query('SELECT id FROM projects WHERE id=$1 AND workspace_id=$2 FOR UPDATE', [
+            req.project.id,
+            req.project.workspace_id,
+          ]);
+          const sprint = await client.query(
+            `SELECT id,state FROM project_sprints
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3 FOR UPDATE`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id],
+          );
+          if (!sprint.rowCount) return { status: 404 };
+          if (sprint.rows[0].state !== 'planned') return { status: 409 };
+          await client.query(
+            `UPDATE sprint_task_assignments
+             SET sprint_id=NULL,updated_at=now()
+             WHERE workspace_id=$1 AND project_id=$2 AND sprint_id=$3`,
+            [req.project.workspace_id, req.project.id, req.params.sprintId],
+          );
+          await client.query(
+            'DELETE FROM project_sprints WHERE id=$1 AND workspace_id=$2 AND project_id=$3',
+            [req.params.sprintId, req.project.workspace_id, req.project.id],
+          );
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'delete_sprint',
+            targetType: 'sprint',
+            targetId: req.params.sprintId,
+            detail: { projectId: req.project.id },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'sprint.deleted',
+            aggregateType: 'sprint',
+            aggregateId: req.params.sprintId,
+            payload: { projectId: req.project.id },
+            destination: 'domain',
+          });
+          return { status: 200 };
+        });
+        if (result.status === 404) return res.status(404).json({ error: 'That sprint was not found.' });
+        if (result.status === 409) return res.status(409).json({ error: 'Only planned sprints can be deleted.' });
+        res.json({ ok: true, rev });
+      } catch (error) {
+        sendDatabaseError(res, error, 'Could not delete the sprint.');
+      }
+    },
+  );
+
+  app.post(
+    `${PROJECT_PATH}/sprints/:sprintId/start`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      try {
+        const { result, rev } = await write(pool, async (client) => {
+          await client.query('SELECT id FROM projects WHERE id=$1 AND workspace_id=$2 FOR UPDATE', [
+            req.project.id,
+            req.project.workspace_id,
+          ]);
+          const selected = await client.query(
+            `SELECT id,start_date,end_date,state
+             FROM project_sprints
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3 FOR UPDATE`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id],
+          );
+          if (!selected.rowCount) return { status: 404 };
+          const sprint = selected.rows[0];
+          if (sprint.state !== 'planned') return { status: 409 };
+          const active = await client.query(
+            `SELECT id FROM project_sprints
+             WHERE workspace_id=$1 AND project_id=$2 AND state='active' LIMIT 1`,
+            [req.project.workspace_id, req.project.id],
+          );
+          if (active.rowCount) return { status: 409 };
+          const workspace = await client.query('SELECT timezone FROM workspaces WHERE id=$1', [
+            req.project.workspace_id,
+          ]);
+          const startDate = sprint.start_date || localDate(workspace.rows[0]?.timezone || 'UTC');
+          const endDate = sprint.end_date || addDays(startDate, 14);
+          if (endDate < startDate) return { status: 400 };
+          const updated = await client.query(
+            `UPDATE project_sprints
+             SET state='active',start_date=$4,end_date=$5,updated_at=now()
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3
+             RETURNING id,name,goal,start_date,end_date,state`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id, startDate, endDate],
+          );
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'start_sprint',
+            targetType: 'sprint',
+            targetId: req.params.sprintId,
+            detail: { projectId: req.project.id, startDate, endDate },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'sprint.started',
+            aggregateType: 'sprint',
+            aggregateId: req.params.sprintId,
+            payload: { projectId: req.project.id, startDate, endDate },
+            destination: 'domain',
+          });
+          return { status: 200, sprint: updated.rows[0] };
+        });
+        if (result.status === 404) return res.status(404).json({ error: 'That sprint was not found.' });
+        if (result.status === 409) return res.status(409).json({ error: 'Only one sprint can be active per project.' });
+        if (result.status === 400) return res.status(400).json({ error: 'Sprint end date cannot precede its start date.' });
+        res.json({ sprint: result.sprint, rev });
+      } catch (error) {
+        sendDatabaseError(res, error, 'Could not start the sprint.', {
+          project_sprints_single_active_per_project_idx: 'Only one sprint can be active per project.',
+        });
+      }
+    },
+  );
+
+  app.post(
+    `${PROJECT_PATH}/sprints/:sprintId/complete`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      const destinationSprintId = req.body?.destinationSprintId ?? null;
+      if (destinationSprintId !== null && (typeof destinationSprintId !== 'string' || !UUID_PATTERN.test(destinationSprintId))) {
+        return res.status(400).json({ error: 'Choose a planned sprint or the backlog for unfinished tasks.' });
+      }
+      try {
+        const { result, rev } = await write(pool, async (client) => {
+          await client.query('SELECT id FROM projects WHERE id=$1 AND workspace_id=$2 FOR UPDATE', [
+            req.project.id,
+            req.project.workspace_id,
+          ]);
+          const selected = await client.query(
+            `SELECT id,state FROM project_sprints
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3 FOR UPDATE`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id],
+          );
+          if (!selected.rowCount) return { status: 404 };
+          if (selected.rows[0].state !== 'active') return { status: 409 };
+          if (destinationSprintId) {
+            const destination = await client.query(
+              `SELECT id FROM project_sprints
+               WHERE id=$1 AND workspace_id=$2 AND project_id=$3 AND state='planned'`,
+              [destinationSprintId, req.project.workspace_id, req.project.id],
+            );
+            if (!destination.rowCount || destinationSprintId === req.params.sprintId) return { status: 404 };
+          }
+          const { rows } = await client.query(
+            `SELECT d.id,d.data,a.story_points,a.position,
+                    COALESCE(
+                      jsonb_agg(jsonb_build_object(
+                        'id',sub.id,'title',sub.data->>'title',
+                        'status',COALESCE(sub.data->>'status',CASE WHEN sub.data->>'done'='true' THEN 'done' ELSE 'todo' END)
+                      ) ORDER BY sub.created_at,sub.id) FILTER (WHERE sub.id IS NOT NULL),
+                      '[]'::jsonb
+                    ) AS subtasks
+             FROM sprint_task_assignments a
+             JOIN docs d ON d.coll='tasks' AND d.id=a.task_id
+               AND d.workspace_id=a.workspace_id AND d.project_id=a.project_id
+             LEFT JOIN docs sub ON sub.coll='subtasks' AND sub.workspace_id=d.workspace_id
+               AND sub.project_id=d.project_id AND sub.data->>'parent'=d.id AND sub.deleted_at IS NULL
+             WHERE a.coll='tasks' AND a.workspace_id=$1 AND a.project_id=$2 AND a.sprint_id=$3
+             GROUP BY d.id,d.data,a.story_points,a.position
+             ORDER BY a.position,d.id`,
+            [req.project.workspace_id, req.project.id, req.params.sprintId],
+          );
+          const snapshotTasks = rows.map((row) => ({
+            id: row.id,
+            number: row.data.number || `${req.project.project_key}-${row.data.n}`,
+            title: row.data.title,
+            status: row.data.status || 'todo',
+            storyPoints: row.story_points === null ? null : Number(row.story_points),
+            subtasks: row.subtasks,
+          }));
+          const doneTasks = snapshotTasks.filter((task) => FINISHED_STATUSES.has(task.status));
+          const snapshot = {
+            tasks: snapshotTasks,
+            totals: {
+              tasks: snapshotTasks.length,
+              done: doneTasks.length,
+              storyPoints: snapshotTasks.reduce((sum, task) => sum + (task.storyPoints || 0), 0),
+              doneStoryPoints: doneTasks.reduce((sum, task) => sum + (task.storyPoints || 0), 0),
+            },
+          };
+          const unfinishedIds = snapshotTasks
+            .filter((task) => !FINISHED_STATUSES.has(task.status))
+            .map((task) => task.id);
+          if (unfinishedIds.length) {
+            await client.query(
+              `WITH moved AS (
+                 SELECT task_id,row_number() OVER (ORDER BY position,task_id)-1 AS offset
+                 FROM sprint_task_assignments
+                 WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2 AND sprint_id=$3
+                   AND task_id=ANY($4::text[])
+               ), destination AS (
+                 SELECT COALESCE(MAX(position)+1,0) AS first_position
+                 FROM sprint_task_assignments
+                 WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2
+                   AND sprint_id IS NOT DISTINCT FROM $5::uuid
+               )
+               UPDATE sprint_task_assignments a
+               SET sprint_id=$5::uuid,position=destination.first_position+moved.offset,updated_at=now()
+               FROM moved,destination
+               WHERE a.coll='tasks' AND a.workspace_id=$1 AND a.project_id=$2 AND a.task_id=moved.task_id`,
+              [req.project.workspace_id, req.project.id, req.params.sprintId, unfinishedIds, destinationSprintId],
+            );
+            for (const taskId of unfinishedIds) {
+              await assignSubtasksToSprint(client, {
+                taskId,
+                workspaceId: req.project.workspace_id,
+                projectId: req.project.id,
+                sprintId: destinationSprintId,
+              });
+            }
+          }
+          const completed = await client.query(
+            `UPDATE project_sprints
+             SET state='completed',completed_at=now(),completed_snapshot=$4::jsonb,updated_at=now()
+             WHERE id=$1 AND workspace_id=$2 AND project_id=$3
+             RETURNING id,name,goal,start_date,end_date,state,completed_at,completed_snapshot`,
+            [req.params.sprintId, req.project.workspace_id, req.project.id, JSON.stringify(snapshot)],
+          );
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'complete_sprint',
+            targetType: 'sprint',
+            targetId: req.params.sprintId,
+            detail: { projectId: req.project.id, destinationSprintId, totals: snapshot.totals },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'sprint.completed',
+            aggregateType: 'sprint',
+            aggregateId: req.params.sprintId,
+            payload: { projectId: req.project.id, destinationSprintId, totals: snapshot.totals },
+            destination: 'domain',
+          });
+          return { status: 200, sprint: completed.rows[0], totals: snapshot.totals };
+        });
+        if (result.status === 404) return res.status(404).json({ error: 'That sprint or destination was not found.' });
+        if (result.status === 409) return res.status(409).json({ error: 'Only an active sprint can be completed.' });
+        res.json({ sprint: result.sprint, totals: result.totals, rev });
+      } catch (error) {
+        sendDatabaseError(res, error, 'Could not complete the sprint.');
       }
     },
   );
@@ -1181,7 +1553,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           }
           const position = await client.query(
             `SELECT COALESCE(MAX(position)+1,0) AS position FROM sprint_task_assignments
-             WHERE workspace_id=$1 AND project_id=$2 AND sprint_id IS NOT DISTINCT FROM $3::uuid`,
+             WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2 AND sprint_id IS NOT DISTINCT FROM $3::uuid`,
             [req.project.workspace_id, req.project.id, sprintId],
           );
           await client.query(
@@ -1192,6 +1564,12 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
              DO UPDATE SET sprint_id=EXCLUDED.sprint_id,position=EXCLUDED.position,updated_at=now()`,
             [req.params.taskId, req.project.workspace_id, req.project.id, sprintId, position.rows[0].position],
           );
+          await assignSubtasksToSprint(client, {
+            taskId: req.params.taskId,
+            workspaceId: req.project.workspace_id,
+            projectId: req.project.id,
+            sprintId,
+          });
           await recordAuditEvent(client, {
             workspaceId: req.project.workspace_id,
             actorId: req.user.id,
@@ -1219,6 +1597,96 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
     },
   );
 
+  app.put(
+    `${PROJECT_PATH}/tasks/sprint`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      const taskIds = req.body?.taskIds;
+      const sprintId = req.body?.sprintId ?? null;
+      if (!Array.isArray(taskIds) || taskIds.length < 1 || taskIds.length > 100
+        || taskIds.some((id) => typeof id !== 'string' || id.length === 0)
+        || new Set(taskIds).size !== taskIds.length) {
+        return res.status(400).json({ error: 'Choose between 1 and 100 unique tasks.' });
+      }
+      if (sprintId !== null && (typeof sprintId !== 'string' || !UUID_PATTERN.test(sprintId))) {
+        return res.status(400).json({ error: 'Choose a planned or active sprint in this project.' });
+      }
+      try {
+        const { result, rev } = await write(pool, async (client) => {
+          if (sprintId) {
+            const sprint = await client.query(
+              `SELECT id FROM project_sprints
+               WHERE id=$1 AND workspace_id=$2 AND project_id=$3 AND state IN ('planned','active')`,
+              [sprintId, req.project.workspace_id, req.project.id],
+            );
+            if (!sprint.rowCount) return { status: 404 };
+          }
+          const tasks = await client.query(
+            `SELECT id FROM docs
+             WHERE coll='tasks' AND id=ANY($1::text[]) AND workspace_id=$2
+               AND project_id=$3::text AND deleted_at IS NULL
+             ORDER BY project_number,id`,
+            [taskIds, req.project.workspace_id, req.project.id],
+          );
+          if (tasks.rowCount !== taskIds.length) return { status: 404 };
+          const position = await client.query(
+            `SELECT COALESCE(MAX(position)+1,0) AS position
+             FROM sprint_task_assignments
+             WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2
+               AND sprint_id IS NOT DISTINCT FROM $3::uuid`,
+            [req.project.workspace_id, req.project.id, sprintId],
+          );
+          for (const [index, task] of tasks.rows.entries()) {
+            await client.query(
+              `INSERT INTO sprint_task_assignments
+                 (coll,task_id,workspace_id,project_id,sprint_id,position)
+               VALUES ('tasks',$1,$2,$3,$4,$5)
+               ON CONFLICT (workspace_id,project_id,task_id)
+               DO UPDATE SET sprint_id=EXCLUDED.sprint_id,position=EXCLUDED.position,updated_at=now()`,
+              [
+                task.id,
+                req.project.workspace_id,
+                req.project.id,
+                sprintId,
+                Number(position.rows[0].position) + index,
+              ],
+            );
+            await assignSubtasksToSprint(client, {
+              taskId: task.id,
+              workspaceId: req.project.workspace_id,
+              projectId: req.project.id,
+              sprintId,
+            });
+          }
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'bulk_assign_tasks_to_sprint',
+            targetType: 'project',
+            targetId: req.project.id,
+            detail: { taskIds: tasks.rows.map((task) => task.id), sprintId },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'tasks.sprint_changed',
+            aggregateType: 'project',
+            aggregateId: req.project.id,
+            payload: { taskIds: tasks.rows.map((task) => task.id), sprintId },
+            destination: 'domain',
+          });
+          return { status: 200 };
+        });
+        if (result.status === 404) return res.status(404).json({ error: 'That task or sprint was not found.' });
+        res.json({ ok: true, sprintId, taskIds, rev });
+      } catch (error) {
+        sendDatabaseError(res, error, 'Could not change the selected task sprints.');
+      }
+    },
+  );
+
   app.patch(
     `${PROJECT_PATH}/tasks/:taskId/story-points`,
     requireUser,
@@ -1240,7 +1708,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           const currentSprint = await client.query(
             `SELECT s.state FROM sprint_task_assignments a
              JOIN project_sprints s ON s.id=a.sprint_id AND s.workspace_id=a.workspace_id
-             WHERE a.task_id=$1 AND a.workspace_id=$2 AND a.project_id=$3`,
+             WHERE a.coll='tasks' AND a.task_id=$1 AND a.workspace_id=$2 AND a.project_id=$3`,
             [req.params.taskId, req.project.workspace_id, req.project.id],
           );
           if (currentSprint.rows[0]?.state === 'completed') return { status: 409 };
@@ -1296,6 +1764,10 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
       if (requestedStatusId !== undefined && (typeof requestedStatusId !== 'string' || !UUID_PATTERN.test(requestedStatusId))) {
         return res.status(400).json({ error: 'Choose a status from this project.' });
       }
+      const sprintId = req.body?.sprintId ?? null;
+      if (sprintId !== null && (typeof sprintId !== 'string' || !UUID_PATTERN.test(sprintId))) {
+        return res.status(400).json({ error: 'Choose a planned or active sprint in this project.' });
+      }
       const uniqueLabelIds = [...new Set(labelIds)];
       const id = crypto.randomBytes(9).toString('base64url');
       try {
@@ -1308,6 +1780,14 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
             [req.project.id, req.params.workspaceId],
           );
           if (!project.rowCount) return null;
+          if (sprintId) {
+            const sprint = await client.query(
+              `SELECT id FROM project_sprints
+               WHERE id=$1 AND workspace_id=$2 AND project_id=$3 AND state IN ('planned','active')`,
+              [sprintId, req.project.workspace_id, req.project.id],
+            );
+            if (!sprint.rowCount) return { status: 404 };
+          }
           await validateTaskParent(client, {
             parentId: parsed.data.parentTaskId,
             taskId: id,
@@ -1361,6 +1841,26 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
              VALUES ('tasks',$1,$2,$3,$4,$5,$6,$7)`,
             [id, JSON.stringify(data), req.project.id, taskNumber, status.rows[0].id, req.project.workspace_id, req.user.id],
           );
+          if (sprintId) {
+            const position = await client.query(
+              `SELECT COALESCE(MAX(position)+1,0) AS position
+               FROM sprint_task_assignments
+               WHERE coll='tasks' AND workspace_id=$1 AND project_id=$2 AND sprint_id=$3`,
+              [req.project.workspace_id, req.project.id, sprintId],
+            );
+            await client.query(
+              `INSERT INTO sprint_task_assignments
+                 (coll,task_id,workspace_id,project_id,sprint_id,position)
+               VALUES ('tasks',$1,$2,$3,$4,$5)`,
+              [id, req.project.workspace_id, req.project.id, sprintId, position.rows[0].position],
+            );
+            await assignSubtasksToSprint(client, {
+              taskId: id,
+              workspaceId: req.project.workspace_id,
+              projectId: req.project.id,
+              sprintId,
+            });
+          }
           await recordTaskHistory(client, {
             taskId: id,
             workspaceId: req.project.workspace_id,
@@ -1401,6 +1901,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           });
           return { ...data, statusId: status.rows[0].id };
         });
+        if (result?.status === 404) return res.status(404).json({ error: 'That sprint was not found.' });
         if (!result) return res.status(409).json({ error: 'This project is archived and read-only.' });
         res.status(201).json({ id, task: result, number: result.number, rev });
       } catch (error) {
@@ -1430,7 +1931,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
          FROM docs d
          LEFT JOIN project_statuses s ON s.id=d.project_status_id
          LEFT JOIN sprint_task_assignments sa
-           ON sa.task_id=d.id AND sa.workspace_id=d.workspace_id AND sa.project_id=d.project_id
+           ON sa.coll='tasks' AND sa.task_id=d.id AND sa.workspace_id=d.workspace_id AND sa.project_id=d.project_id
          LEFT JOIN LATERAL (
            SELECT jsonb_object_agg(f.id::text,v.value) AS field_values
            FROM task_custom_field_values v

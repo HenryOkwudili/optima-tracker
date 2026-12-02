@@ -31,6 +31,8 @@ export default function ProjectWorkspace({ workspace }) {
   const [project, setProject] = useState(null);
   const [projectView, setProjectView] = useState('tasks');
   const [tasks, setTasks] = useState([]);
+  const [sprints, setSprints] = useState([]);
+  const [sprintError, setSprintError] = useState('');
   const [loading, setLoading] = useState(true);
   const [listFailed, setListFailed] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -45,6 +47,7 @@ export default function ProjectWorkspace({ workspace }) {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskStatus, setNewTaskStatus] = useState('');
   const [newTaskLabels, setNewTaskLabels] = useState([]);
+  const [newTaskSprintId, setNewTaskSprintId] = useState('');
   const [relationsTaskId, setRelationsTaskId] = useState('');
   const [customFieldFilters, setCustomFieldFilters] = useState({});
   const [groupFieldId, setGroupFieldId] = useState('');
@@ -141,10 +144,20 @@ export default function ProjectWorkspace({ workspace }) {
       setProject(detailResult.project);
       setTasks(taskResult.tasks);
       setSavedFieldViews(viewResult.views);
+      try {
+        const sprintResult = await apiRequest(`${path}/sprints`);
+        setSprints(sprintResult.sprints);
+        setSprintError('');
+      } catch (requestError) {
+        setSprints([]);
+        setSprintError(requestError.message || 'Project sprints could not be loaded.');
+      }
       setNewTaskStatus(detailResult.project.statuses.find((item) => item.category === 'todo')?.id || '');
     } catch (requestError) {
       setProject(null);
       setTasks([]);
+      setSprints([]);
+      setSprintError('');
       setProjectView('tasks');
       showError(requestError);
     } finally {
@@ -159,6 +172,7 @@ export default function ProjectWorkspace({ workspace }) {
   useEffect(() => {
     setProject(null);
     setTasks([]);
+    setSprints([]);
     setRelationsTaskId('');
     setCustomFieldFilters({});
     setGroupFieldId('');
@@ -203,10 +217,12 @@ export default function ProjectWorkspace({ workspace }) {
           },
           statusId: newTaskStatus,
           labelIds: newTaskLabels,
+          sprintId: newTaskSprintId || null,
         },
       });
       setNewTaskTitle('');
       setNewTaskLabels([]);
+      setNewTaskSprintId('');
       await loadProjectDetails();
     } catch (requestError) {
       showError(requestError);
@@ -565,12 +581,19 @@ export default function ProjectWorkspace({ workspace }) {
               </div>
             )}
             {!project.archivedAt && canCreate && (
-              <form className="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22] sm:grid-cols-[minmax(180px,1fr)_180px_auto]" onSubmit={createTask}>
+              <>
+              {sprintError && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{sprintError}</p>}
+              <form className="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22] sm:grid-cols-[minmax(180px,1fr)_180px_180px_auto]" onSubmit={createTask}>
                 <label className="sr-only" htmlFor="project-task-title">Task title</label>
                 <input className={field} id="project-task-title" maxLength={300} onChange={(event) => setNewTaskTitle(event.target.value)} placeholder="New task title" required value={newTaskTitle} />
                 <label className="sr-only" htmlFor="project-task-status">Task status</label>
                 <select className={field} id="project-task-status" onChange={(event) => setNewTaskStatus(event.target.value)} required value={newTaskStatus}>
                   {project.statuses.map((status) => <option key={status.id} value={status.id}>{status.name}</option>)}
+                </select>
+                <label className="sr-only" htmlFor="project-task-sprint">Task sprint</label>
+                <select className={field} id="project-task-sprint" onChange={(event) => setNewTaskSprintId(event.target.value)} value={newTaskSprintId}>
+                  <option value="">Backlog</option>
+                  {sprints.filter((sprint) => sprint.state !== 'completed').map((sprint) => <option key={sprint.id} value={sprint.id}>{sprint.name}</option>)}
                 </select>
                 <button className={primary} disabled={busy || !newTaskTitle.trim()} type="submit">{busy ? 'Adding…' : 'Add task'}</button>
                 {project.labels.length > 0 && (
@@ -585,6 +608,7 @@ export default function ProjectWorkspace({ workspace }) {
                   </fieldset>
                 )}
               </form>
+              </>
             )}
             {tasks.length === 0
               ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400">{project.archivedAt ? 'This archived project has no tasks.' : 'No tasks yet. Add the first task above.'}</p>

@@ -212,6 +212,67 @@ async function mockProjectApi(page, {
       sprints.push(sprint);
       return send(201, { sprint });
     }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/sprints\/[^/]+$/.test(requestPath)) {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to manage sprints.' });
+      const sprintId = requestPath.split('/').at(-1);
+      const index = sprints.findIndex((sprint) => sprint.id === sprintId);
+      if (index < 0) return send(404, { error: 'That sprint was not found.' });
+      if (method === 'PATCH') {
+        if (sprints[index].state === 'completed') return send(409, { error: 'Completed sprints are read-only.' });
+        Object.assign(sprints[index], route.request().postDataJSON());
+        return send(200, { sprint: sprints[index] });
+      }
+      if (method === 'DELETE') {
+        if (sprints[index].state !== 'planned') return send(409, { error: 'Only planned sprints can be deleted.' });
+        for (const task of tasks) if (task.sprintId === sprintId) task.sprintId = null;
+        sprints.splice(index, 1);
+        return send(200, { ok: true });
+      }
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/sprints\/[^/]+\/start$/.test(requestPath) && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to start sprints.' });
+      const sprint = sprints.find((item) => item.id === requestPath.split('/').at(-2));
+      if (!sprint) return send(404, { error: 'That sprint was not found.' });
+      if (sprints.some((item) => item.state === 'active')) return send(409, { error: 'Only one sprint can be active per project.' });
+      if (sprint.state !== 'planned') return send(409, { error: 'Only planned sprints can be started.' });
+      sprint.state = 'active';
+      sprint.startDate ||= '2026-03-10';
+      sprint.endDate ||= '2026-03-24';
+      return send(200, { sprint });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/sprints\/[^/]+\/complete$/.test(requestPath) && method === 'POST') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to complete sprints.' });
+      const sprint = sprints.find((item) => item.id === requestPath.split('/').at(-2));
+      if (!sprint || sprint.state !== 'active') return send(409, { error: 'Only an active sprint can be completed.' });
+      const { destinationSprintId } = route.request().postDataJSON();
+      const sprintTasks = tasks.filter((task) => task.sprintId === sprint.id);
+      const done = sprintTasks.filter((task) => ['done', 'merged', 'closed'].includes(task.status));
+      sprint.snapshot = {
+        tasks: sprintTasks.map((task) => ({ id: task.id, title: task.title, number: task.number, status: task.status, storyPoints: task.storyPoints, subtasks: [] })),
+        totals: {
+          tasks: sprintTasks.length,
+          done: done.length,
+          storyPoints: sprintTasks.reduce((sum, task) => sum + (Number(task.storyPoints) || 0), 0),
+        },
+      };
+      for (const task of sprintTasks) {
+        if (!['done', 'merged', 'closed'].includes(task.status)) task.sprintId = destinationSprintId || null;
+      }
+      sprint.state = 'completed';
+      return send(200, { sprint });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/tasks\/[^/]+\/story-points$/.test(requestPath) && method === 'PATCH') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to change story points.' });
+      const task = tasks.find((item) => item.id === requestPath.split('/').at(-2));
+      if (task) task.storyPoints = route.request().postDataJSON().storyPoints;
+      return send(200, { ok: true });
+    }
+    if (requestPath === `${projectRoot}/tasks/sprint` && method === 'PUT') {
+      if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to change task sprints.' });
+      const { taskIds, sprintId } = route.request().postDataJSON();
+      for (const task of tasks) if (taskIds.includes(task.id)) task.sprintId = sprintId;
+      return send(200, { ok: true, sprintId, taskIds });
+    }
     if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/tasks\/[^/]+\/sprint$/.test(requestPath) && method === 'PUT') {
       if (!['member', 'admin', 'owner'].includes(role)) return send(403, { error: 'You do not have permission to change this task sprint.' });
       const taskId = requestPath.split('/').at(-2);
@@ -290,7 +351,7 @@ async function mockProjectApi(page, {
         statusId: input.statusId,
         status: 'todo',
         statusName: project.statuses.find((item) => item.id === input.statusId)?.name,
-        sprintId: null,
+        sprintId: input.sprintId || null,
         storyPoints: null,
         labels: project.labels.filter((item) => input.labelIds.includes(item.id)),
         customFieldValues: Object.fromEntries(customFields.map((field) => [
@@ -299,6 +360,7 @@ async function mockProjectApi(page, {
         ])),
       };
       tasks.push(created);
+      created.storyPoints = null;
       return send(201, { id: created.id, task: created, number: created.number, rev: tasks.length });
     }
     if (/^\/api\/tasks\/[^/]+\/relations$/.test(requestPath) && method === 'GET') {
@@ -321,6 +383,7 @@ async function mockProjectApi(page, {
 
     return send(200, {});
   });
+  return { tasks, sprints };
 }
 
 async function setTheme(page, theme) {
@@ -531,6 +594,7 @@ for (const theme of ['light', 'dark']) {
     await page.getByLabel('Task title').fill('Backlog candidate');
     await page.getByRole('button', { name: 'Add task' }).click();
     await expect(page.getByRole('cell', { name: 'Backlog candidate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adding…' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Backlog' }).click();
 
     await page.getByLabel('Sprint name').fill('Sprint one');
@@ -538,6 +602,7 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: 'Create sprint' }).click();
     const sprint = page.getByRole('region', { name: 'Sprint one tasks' });
     await expect(sprint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toHaveCount(0);
     const backlog = page.getByRole('region', { name: 'Backlog tasks' });
     await backlog.locator('li').dragTo(sprint);
     await expect(sprint).toContainText('Backlog candidate');
@@ -552,6 +617,110 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
   });
 
+  test(`tasks can be assigned to a sprint using the keyboard in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { tasks } = await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+
+    await page.getByLabel('Sprint name').fill('Keyboard sprint');
+    await page.getByRole('button', { name: 'Create sprint' }).click();
+    await expect(page.getByRole('region', { name: 'Keyboard sprint tasks' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    await page.getByLabel('Task title').fill('Keyboard assignment candidate');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Keyboard assignment candidate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adding…' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+
+    const sprint = page.getByRole('region', { name: 'Keyboard sprint tasks' });
+    const assignment = page.getByLabel('Sprint for Keyboard assignment candidate');
+    await assignment.focus();
+    await assignment.press('k');
+    await expect(assignment).toHaveValue('sprint-1');
+    await expect(sprint).toContainText('Keyboard assignment candidate');
+    await expect.poll(() => tasks[0].sprintId).toBe('sprint-1');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`sprints support editing, task creation, bulk assignment, completion snapshots and deletion in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const { tasks } = await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+
+    await page.getByLabel('Sprint name').fill('Sprint one');
+    await page.getByLabel('Sprint goal').fill('Complete the planned work');
+    await page.getByLabel('Sprint start date').fill('2026-03-10');
+    await page.getByLabel('Sprint end date').fill('2026-03-24');
+    await page.getByRole('button', { name: 'Create sprint' }).click();
+    await expect(page.getByRole('region', { name: 'Sprint one tasks' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toHaveCount(0);
+    await page.getByLabel('Sprint name').fill('Sprint two');
+    await page.getByRole('button', { name: 'Create sprint' }).click();
+    await expect(page.getByRole('region', { name: 'Sprint two tasks' })).toBeVisible();
+
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    await page.getByLabel('Task sprint').selectOption('sprint-1');
+    await page.getByLabel('Task title').fill('Finished candidate');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Finished candidate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adding…' })).toHaveCount(0);
+    tasks[0].status = 'done';
+    await page.getByLabel('Task sprint').selectOption('sprint-1');
+    await page.getByLabel('Task title').fill('Unfinished candidate');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Unfinished candidate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adding…' })).toHaveCount(0);
+    await page.getByLabel('Task title').fill('Bulk candidate');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('row').filter({ hasText: 'Bulk candidate' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Adding…' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Backlog' }).click();
+
+    const firstSprint = page.getByRole('region', { name: 'Sprint one tasks' });
+    await firstSprint.getByRole('button', { name: 'Edit sprint' }).click();
+    await page.getByLabel('Edit sprint name').fill('Sprint renamed');
+    await page.getByLabel('Edit sprint goal').fill('Updated sprint goal');
+    await page.getByRole('button', { name: 'Save sprint' }).click();
+    const renamedSprint = page.getByRole('region', { name: 'Sprint renamed tasks' });
+    const finishedPoints = page.getByLabel('Story points for Finished candidate');
+    await finishedPoints.fill('3');
+    await finishedPoints.press('Tab');
+    const unfinishedPoints = page.getByLabel('Story points for Unfinished candidate');
+    await unfinishedPoints.fill('5');
+    await unfinishedPoints.press('Tab');
+    await expect(renamedSprint).toContainText('2 tasks · 1 done · 8 points · 3 done points');
+
+    await page.getByLabel('Select Bulk candidate for bulk sprint action').check();
+    await page.getByLabel('Move selected tasks to sprint').selectOption('sprint-2');
+    await expect(page.getByRole('region', { name: 'Sprint two tasks' })).toContainText('Bulk candidate');
+
+    await renamedSprint.getByRole('button', { name: 'Start sprint' }).click();
+    await expect(renamedSprint).toContainText('active');
+    await renamedSprint.getByRole('button', { name: 'Complete sprint' }).click();
+    await page.getByLabel('Unfinished task destination').selectOption('sprint-2');
+    await page.getByRole('button', { name: 'Confirm completion' }).click();
+    await expect(renamedSprint).toContainText('completed');
+    await expect(renamedSprint).toContainText('Completion snapshot: 2 tasks, 1 done, 8 points');
+    await expect(renamedSprint).toContainText('Finished candidate');
+    await expect(page.getByRole('region', { name: 'Sprint two tasks' })).toContainText('Unfinished candidate');
+    await expectNoSeriousAxeViolations(page);
+
+    const secondSprint = page.getByRole('region', { name: 'Sprint two tasks' });
+    await secondSprint.getByRole('button', { name: 'Delete sprint' }).click();
+    await page.getByRole('button', { name: 'Confirm delete sprint' }).click();
+    await expect(page.getByRole('region', { name: 'Backlog tasks' })).toContainText('Bulk candidate');
+    await expect(page.getByRole('region', { name: 'Backlog tasks' })).toContainText('Unfinished candidate');
+    await expectNoSeriousAxeViolations(page);
+  });
+
   test(`backlog permission failures and My Tasks/Inbox errors are explicit in ${theme} theme`, async ({ page }) => {
     await setTheme(page, theme);
     await mockProjectApi(page, { projects: [projectFixture()], sprintListStatus: 403, sprintListDelay: 200 });
@@ -560,8 +729,11 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: /OPS Operations/ }).click();
     await page.getByRole('tab', { name: 'Backlog' }).click();
     await expect(page.getByText('Loading backlog…')).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('You do not have permission to view or change this backlog.');
+    const backlog = page.getByRole('region', { name: 'Project backlog' });
+    await expect(backlog.getByRole('alert')).toContainText('You do not have permission to view or change this backlog.');
     await expect(page.getByText('Loading backlog…')).toHaveCount(0);
+    await expect(backlog.getByRole('region', { name: 'Backlog tasks' })).toHaveCount(0);
+    await expect(backlog.getByRole('region', { name: 'Sprint one tasks' })).toHaveCount(0);
     await expectNoSeriousAxeViolations(page);
 
     await mockApi(page, { myTasksStatus: 403, inboxStatus: 503, myTasksDelay: 200, inboxDelay: 200 });

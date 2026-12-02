@@ -1922,6 +1922,189 @@ test('project backlog creates scoped sprints, assigns tasks, validates points, a
   assert.deepEqual(foreign.json, unknown.json);
 });
 
+test('sprint lifecycle defaults dates, inherits assignments, snapshots completion, and records scoped events', async () => {
+  const fixture = await createProjectFixture('Sprint lifecycle');
+  const root = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+  const createSprint = async (name, dates = {}) => {
+    const response = await api('POST', `${root}/sprints`, {
+      body: { name, goal: `${name} goal`, ...dates },
+      headers,
+    });
+    assert.equal(response.status, 201);
+    return response.json.sprint;
+  };
+  const activeSprint = await createSprint('Sprint lifecycle one');
+  const destinationSprint = await createSprint('Sprint lifecycle two');
+  const bulkTask = await createProjectTask(fixture, fixture.project, 'Bulk lifecycle task');
+  const bulkAssignment = await api('PUT', `${root}/tasks/sprint`, {
+    body: { taskIds: [bulkTask.id], sprintId: destinationSprint.id },
+    headers,
+  });
+  assert.equal(bulkAssignment.status, 200);
+  assert.equal((await api('PUT', `${root}/tasks/sprint`, {
+    body: { taskIds: [bulkTask.id, bulkTask.id], sprintId: destinationSprint.id },
+    headers,
+  })).status, 400);
+  const edited = await api('PATCH', `${root}/sprints/${activeSprint.id}`, {
+    body: { name: 'Sprint lifecycle updated', goal: 'Updated goal' },
+    headers,
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.json.sprint.name, 'Sprint lifecycle updated');
+
+  const finishedTask = await api('POST', `${root}/tasks`, {
+    body: {
+      data: task({ title: 'Finished lifecycle task' }),
+      sprintId: activeSprint.id,
+    },
+    headers,
+  });
+  assert.equal(finishedTask.status, 201);
+  const finishedTaskId = finishedTask.json.id;
+  const unfinishedTask = await createProjectTask(fixture, fixture.project, 'Unfinished lifecycle task');
+  const assigned = await api('PUT', `${root}/tasks/${unfinishedTask.id}/sprint`, {
+    body: { sprintId: activeSprint.id },
+    headers,
+  });
+  assert.equal(assigned.status, 200);
+  await pool.query(
+    `UPDATE docs SET data=jsonb_set(data,'{status}','"done"'::jsonb)
+     WHERE coll='tasks' AND id=$1 AND workspace_id=$2`,
+    [finishedTaskId, fixture.workspaceId],
+  );
+  assert.equal((await api('PATCH', `${root}/tasks/${finishedTaskId}/story-points`, {
+    body: { storyPoints: 3 },
+    headers,
+  })).status, 200);
+  assert.equal((await api('PATCH', `${root}/tasks/${unfinishedTask.id}/story-points`, {
+    body: { storyPoints: 5 },
+    headers,
+  })).status, 200);
+
+  const subtask = await api('POST', `/api/tasks/${unfinishedTask.id}/subtasks`, {
+    body: { title: 'Inherited lifecycle subtask' },
+    headers,
+  });
+  assert.equal(subtask.status, 201);
+  const inherited = await pool.query(
+    `SELECT sprint_id FROM sprint_task_assignments
+     WHERE coll='subtasks' AND task_id=$1 AND workspace_id=$2 AND project_id=$3`,
+    [subtask.json.subtask.id, fixture.workspaceId, fixture.project.id],
+  );
+  assert.equal(inherited.rows[0].sprint_id, activeSprint.id);
+
+  const started = await api('POST', `${root}/sprints/${activeSprint.id}/start`, { headers });
+  assert.equal(started.status, 200);
+  assert.equal(started.json.sprint.state, 'active');
+  const startDate = new Date(started.json.sprint.start_date);
+  const endDate = new Date(started.json.sprint.end_date);
+  assert.equal((endDate - startDate) / 86_400_000, 14);
+  assert.equal((await api('POST', `${root}/sprints/${destinationSprint.id}/start`, { headers })).status, 409);
+
+  const completed = await api('POST', `${root}/sprints/${activeSprint.id}/complete`, {
+    body: { destinationSprintId: destinationSprint.id },
+    headers,
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(completed.json.sprint.state, 'completed');
+  assert.deepEqual(completed.json.totals, {
+    tasks: 2,
+    done: 1,
+    storyPoints: 8,
+    doneStoryPoints: 3,
+  });
+  const snapshot = completed.json.sprint.completed_snapshot;
+  assert.equal(snapshot.tasks.length, 2);
+  assert.equal(snapshot.tasks.find((item) => item.id === finishedTaskId).status, 'done');
+  assert.equal(snapshot.tasks.find((item) => item.id === unfinishedTask.id).subtasks[0].title, 'Inherited lifecycle subtask');
+
+  assert.equal((await api('PATCH', `${root}/sprints/${activeSprint.id}`, {
+    body: { name: 'Cannot edit completed' },
+    headers,
+  })).status, 409);
+  assert.equal((await api('PATCH', `${root}/tasks/${finishedTaskId}/story-points`, {
+    body: { storyPoints: 4 },
+    headers,
+  })).status, 409);
+  assert.equal((await api('PUT', `${root}/tasks/${finishedTaskId}/sprint`, {
+    body: { sprintId: activeSprint.id },
+    headers,
+  })).status, 404);
+  assert.equal((await api('POST', `/api/tasks/${finishedTaskId}/subtasks`, {
+    body: { title: 'Rejected completed sprint subtask' },
+    headers,
+  })).status, 409);
+
+  const assignments = await pool.query(
+    `SELECT coll,task_id,sprint_id FROM sprint_task_assignments
+     WHERE workspace_id=$1 AND project_id=$2 AND task_id=ANY($3::text[])`,
+    [fixture.workspaceId, fixture.project.id, [finishedTaskId, unfinishedTask.id, subtask.json.subtask.id]],
+  );
+  assert.equal(assignments.rows.find((row) => row.task_id === finishedTaskId).sprint_id, activeSprint.id);
+  assert.ok(assignments.rows
+    .filter((row) => [unfinishedTask.id, subtask.json.subtask.id].includes(row.task_id))
+    .every((row) => row.sprint_id === destinationSprint.id));
+
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'sprint-lifecycle');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId };
+  assert.equal((await api('DELETE', `${root}/sprints/${destinationSprint.id}`, {
+    headers: viewerHeaders,
+  })).status, 403);
+  assert.equal((await api('PUT', `${root}/tasks/sprint`, {
+    body: { taskIds: [bulkTask.id], sprintId: destinationSprint.id },
+    headers: viewerHeaders,
+  })).status, 403);
+
+  const other = await createProjectFixture('Foreign sprint lifecycle');
+  const foreignOwner = await addWorkspaceRole(other.workspaceId, 'owner', 'sprint-lifecycle-foreign');
+  const foreignHeaders = { Cookie: foreignOwner.cookie, 'X-Workspace-Id': other.workspaceId };
+  const foreign = await api('PATCH', `${root}/sprints/${destinationSprint.id}`, {
+    body: { name: 'Foreign access' },
+    headers: foreignHeaders,
+  });
+  const unknown = await api('PATCH', `${root}/sprints/00000000-0000-4000-8000-000000000000`, {
+    body: { name: 'Unknown sprint' },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.json, unknown.json);
+
+  assert.equal((await api('DELETE', `${root}/sprints/${destinationSprint.id}`, { headers })).status, 200);
+  const removedAssignments = await pool.query(
+    `SELECT sprint_id FROM sprint_task_assignments
+     WHERE workspace_id=$1 AND project_id=$2 AND task_id=ANY($3::text[])`,
+    [fixture.workspaceId, fixture.project.id, [unfinishedTask.id, subtask.json.subtask.id, bulkTask.id]],
+  );
+  assert.ok(removedAssignments.rows.every((row) => row.sprint_id === null));
+
+  const audit = await pool.query(
+    `SELECT action FROM audit_log
+     WHERE workspace_id=$1 AND target_id=ANY($2::text[])
+       AND action IN ('create_sprint','update_sprint','start_sprint','complete_sprint','delete_sprint')`,
+    [fixture.workspaceId, [activeSprint.id, destinationSprint.id]],
+  );
+  assert.deepEqual(new Set(audit.rows.map((row) => row.action)), new Set([
+    'create_sprint', 'update_sprint', 'start_sprint', 'complete_sprint', 'delete_sprint',
+  ]));
+  const events = await pool.query(
+    `SELECT e.event_type FROM domain_outbox o
+     JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.aggregate_id=ANY($2::text[])`,
+    [fixture.workspaceId, [activeSprint.id, destinationSprint.id]],
+  );
+  assert.deepEqual(new Set(events.rows.map((row) => row.event_type)), new Set([
+    'sprint.created', 'sprint.updated', 'sprint.started', 'sprint.completed', 'sprint.deleted',
+  ]));
+  const bulkEvent = await pool.query(
+    `SELECT 1 FROM domain_outbox o
+     JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.aggregate_id=$2 AND e.event_type='tasks.sprint_changed'`,
+    [fixture.workspaceId, fixture.project.id],
+  );
+  assert.equal(bulkEvent.rowCount, 1);
+});
+
 test('My Tasks and Inbox aggregate assigned work only across the caller membership scope', async () => {
   assert.equal((await api('GET', '/api/me/tasks', { anonymous: true })).status, 401);
   const fixture = await createProjectFixture('My work');

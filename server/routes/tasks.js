@@ -294,11 +294,31 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
     try {
       const { result } = await write(pool, async (client) => {
         await verifyAssignees(client, task.workspace_id, assigneeId ? [assigneeId] : []);
+        const parentSprint = await client.query(
+          `SELECT s.state
+           FROM sprint_task_assignments a
+           JOIN project_sprints s ON s.id=a.sprint_id AND s.workspace_id=a.workspace_id
+           WHERE a.coll='tasks' AND a.task_id=$1 AND a.workspace_id=$2 AND a.project_id=$3`,
+          [task.id, task.workspace_id, task.project_id],
+        );
+        if (parentSprint.rows[0]?.state === 'completed') {
+          return { status: 409 };
+        }
         const id = crypto.randomBytes(9).toString('base64url');
         await client.query(
           `INSERT INTO docs (coll,id,data,project_id,workspace_id,created_by)
            VALUES ('subtasks',$1,$2,$3,$4,$5)`,
           [id, JSON.stringify(parsed.data), task.project_id, task.workspace_id, req.user.id],
+        );
+        await client.query(
+          `INSERT INTO sprint_task_assignments
+             (coll,task_id,workspace_id,project_id,sprint_id,position)
+           SELECT 'subtasks',$1,a.workspace_id,a.project_id,a.sprint_id,a.position
+           FROM sprint_task_assignments a
+           WHERE a.coll='tasks' AND a.task_id=$2 AND a.workspace_id=$3 AND a.project_id=$4
+           ON CONFLICT (workspace_id,project_id,task_id)
+           DO UPDATE SET sprint_id=EXCLUDED.sprint_id,position=EXCLUDED.position,updated_at=now()`,
+          [id, task.id, task.workspace_id, task.project_id],
         );
         await recordTaskHistory(client, {
           taskId: task.id,
@@ -328,6 +348,9 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
         });
         return { id, ...parsed.data };
       });
+      if (result?.status === 409) {
+        return res.status(409).json({ error: 'Tasks in a completed sprint are read-only.' });
+      }
       res.status(201).json({ subtask: result });
     } catch (error) {
       if (error.status) return res.status(error.status).json({ error: error.message });

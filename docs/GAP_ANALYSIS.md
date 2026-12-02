@@ -86,11 +86,11 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-VWS-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-12 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-VWS-13 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-SPR-01 | Built | Partial | Sprint creation and listing support name, goal, optional dates and end-before-start validation; edit/delete remain incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; `project backlog supports sprint assignment and story points without serious axe findings` |
-| FR-SPR-02 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-SPR-03 | Built | Partial | Drag/drop and per-row sprint selection assign tasks. New-task sprint selection, bulk assignment, subtask inheritance, and complete planned/active lifecycle enforcement remain incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; backlog browser assignment test |
-| FR-SPR-04 | Built | Partial | Story points can be set and validated on backlog tasks; sprint totals for tasks/done/points are not displayed or verified. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles`; backlog story-points browser test |
-| FR-SPR-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
+| FR-SPR-01 | Built | Done | Sprint create, edit and delete support name, goal and optional dates; invalid date ordering is rejected. | `sprint lifecycle defaults dates, inherits assignments, snapshots completion, and records scoped events`; `sprints support editing, task creation, bulk assignment, completion snapshots and deletion` (light/dark) |
+| FR-SPR-02 | Built | Done | Starting a sprint defaults missing dates to a 14-day interval and refuses a second active sprint in the project. | `sprint lifecycle defaults dates, inherits assignments, snapshots completion, and records scoped events`; lifecycle browser test (light/dark) |
+| FR-SPR-03 | Built | Done | Tasks can be assigned by drag/drop, sprint selector, task creation and bulk action; subtasks inherit parent sprint; only planned/active sprints accept tasks. | lifecycle PostgreSQL test; `project backlog supports sprint assignment and story points` and `tasks can be assigned to a sprint using the keyboard` (light/dark) |
+| FR-SPR-04 | Built | Done | Sprint sections display task, done-task, total-point and done-point totals; story points validate and update those totals. | `sprint lifecycle defaults dates, inherits assignments, snapshots completion, and records scoped events`; sprint lifecycle browser test (light/dark) |
+| FR-SPR-05 | Built | Done | Completion moves unfinished tasks to backlog or a planned sprint, retains a snapshot, and makes completed work read-only. | lifecycle PostgreSQL test; `sprints support editing, task creation, bulk assignment, completion snapshots and deletion` (light/dark) |
 | FR-SPR-06 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SPR-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-SPR-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -192,7 +192,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-08 | Partial | Project status entities enforce categories and at least one open/done status; remaining BRD-wide status rules are not fully covered. | `project status and label management enforce roles, reassignment, uniqueness, and event recording` |
 | BRL-09 | Partial | Project status and label entities plus typed project custom fields exist; broader BRD-wide entity rules and complete permission coverage remain incomplete. | `project status and label management enforce roles, reassignment, uniqueness, and event recording`; `custom fields validate task values, clean removed choices, and enforce workspace roles` |
 | BRL-10 | Done | Workspace-scoped task relations enforce valid endpoints, self-link rejection, duplicate protection, and blocking-cycle prevention at arbitrary chain lengths. | `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
-| BRL-11 | Partial | Planned sprints, assignments, and story points exist; one-active-sprint enforcement, planned/active-only assignment, completion destinations/snapshots, and completed-sprint immutability are incomplete. | `project backlog creates scoped sprints, assigns tasks, validates points, and enforces roles` |
+| BRL-11 | Done | One active sprint per project; task assignments are limited to planned/active sprints; completion moves unfinished work to a planned sprint or backlog, snapshots the final scope, and freezes completed work. | `sprint lifecycle defaults dates, inherits assignments, snapshots completion, and records scoped events`; `sprints support editing, task creation, bulk assignment, completion snapshots and deletion` (light/dark) |
 | BRL-12 | Partial | Project archive/restore and read-only writes are implemented; broader archived-entity behavior remains incomplete. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name` |
 | BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
 | BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. Relation deletion exists; file lifecycle and relation handling when a task is trashed remain unverified. | `task comments and deletion enforce roles and workspace-scoped 404s`; `relations work across same-workspace projects, display direction, and reject every blocking cycle` |
@@ -218,7 +218,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog, My Tasks/Inbox, task dialog, activity feed, custom fields and project screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (58 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans cover setup, sign-in, auth-error, list, board, backlog and sprint lifecycle, My Tasks/Inbox, task dialog, activity feed, custom fields and project screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (64 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -254,13 +254,13 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | Status | Count |
 |---|---:|
-| Done | 26 |
-| Partial | 64 |
-| Missing | 138 |
+| Done | 32 |
+| Partial | 60 |
+| Missing | 136 |
 | Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **26 of 228** overall, including **23 functional requirements**; BRD labels are retained per row but not treated as evidence.
+The BRD labels 75 of 171 functional requirements Built (44%). Actual fully complete and named-test-backed rows: **32 of 228** overall, including **28 functional requirements**; BRD labels are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 
