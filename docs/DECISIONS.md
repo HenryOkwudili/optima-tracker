@@ -58,10 +58,10 @@ The following legacy strings remain intentionally:
 | `README.md` | Render service/database identifiers and local/test database names (`optima`, `optima_test`, `optima_benchmark`) | Existing deployment and database identifiers are explicitly preserved. The backup dump filename was changed to `cortex.sql`. |
 | `.github/workflows/quality.yml` | `optima_test` and `optima_benchmark` | CI test and benchmark database identifiers are preserved. |
 | `.github/copilot-instructions.md`, `test/api.test.js`, `docs/QA_LOG.md` | `optima_brd_test` and `optima_test` | PostgreSQL test database names are preserved. |
-| `optima-tracker-backend-setup-changes.pdf`, `optima-tracker-overview.pdf` | Historical document titles and text | Existing generated PDFs are not served or linked by the application; retained as historical artifacts because their source documents are unavailable for a safe content-preserving rebrand. |
-| `optima-tracker-progress-update.pdf`, `optima-tracker-vercel-convex-proposal.pdf` | Filenames only | Existing generated historical artifacts are not served or linked by the application. |
+| All seven repository PDFs, including the three source PDFs under `RESOURCES/` | Historical requirements and project material | Moved outside the checkout to `optima-tracker-archive-pdfs/`; the app does not serve or link them. `*.pdf` is ignored. |
+| `docs/files.zip` | Duplicate archived `BRD.md` and `requirements.csv` | Moved outside the checkout; `docs/BRD.md` and `docs/requirements.csv` are the sole requirements sources. |
 
-No product page title, rendered text, or package metadata should use the former name. The old PDFs remain a documented repository-only exception.
+No product page title, rendered text, or package metadata should use the former name.
 
 ## Open legal item
 - A manual trademark clearance remains for the product owner. It blocks public launch, not implementation.
