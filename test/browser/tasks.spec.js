@@ -28,11 +28,13 @@ const taskFixture = {
 async function mockTaskApi(page, {
   role = 'owner',
   commentsError = false,
+  attachmentsErrorOnce = false,
   subtasksErrorOnce = false,
   customFields = [],
   customFieldsErrorOnce = false,
   customFieldDelayMs = 0,
   taskCount = 1,
+  initialAttachments = [],
 } = {}) {
   const task = structuredClone(taskFixture);
   const tasks = [
@@ -46,6 +48,8 @@ async function mockTaskApi(page, {
   const comments = [];
   const subtasks = [];
   const relations = [];
+  const attachments = structuredClone(initialAttachments);
+  let attachmentRequests = 0;
   const positionRequests = [];
   const history = [{
     id: 'history-0',
@@ -128,6 +132,24 @@ async function mockTaskApi(page, {
       return send(200, { ok: true });
     }
     if (path === `/api/tasks/${task.id}/history`) return send(200, { history });
+    if (path === `/api/tasks/${task.id}/attachments` && method === 'GET') {
+      attachmentRequests += 1;
+      if (attachmentsErrorOnce && attachmentRequests === 1) return send(500, { error: 'Could not load attachments.' });
+      return send(200, { attachments });
+    }
+    if (path === `/api/tasks/${task.id}/attachments` && method === 'POST') {
+      const filename = request.postData()?.match(/filename="([^"]+)"/)?.[1] || `attachment-${attachments.length + 1}.txt`;
+      const attachment = {
+        id: `attachment-${attachments.length + 1}`,
+        filename,
+        content_type: 'text/plain',
+        size_bytes: 12,
+        uploaded_by_name: 'Alex',
+        created_at: new Date().toISOString(),
+      };
+      attachments.push(attachment);
+      return send(201, { attachment });
+    }
     if (path === `/api/tasks/${task.id}/custom-fields` && method === 'GET') {
       customFieldRequests += 1;
       if (customFieldDelayMs) await new Promise((resolve) => setTimeout(resolve, customFieldDelayMs));
@@ -238,6 +260,52 @@ async function axeCheck(page) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`task attachments support picker and drop upload with read-only viewer state in ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((initialTheme) => localStorage.setItem('cortex-theme', initialTheme), theme);
+    await mockTaskApi(page, { attachmentsErrorOnce: true });
+    await page.goto('/?task=task-1');
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Attachments' })).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText('Could not load attachments.');
+    await dialog.getByRole('button', { name: 'Retry' }).click();
+    await expect(dialog.getByText('No files attached.')).toBeVisible();
+    await dialog.locator('#attachment-picker-task-1').setInputFiles({
+      name: 'picker.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('picker file'),
+    });
+    await expect(dialog.getByRole('link', { name: 'picker.txt' })).toBeVisible();
+
+    await dialog.getByText('Drop files here or choose files. Maximum 10 MB each.').evaluate((element) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['drop file'], 'dropped.txt', { type: 'text/plain' }));
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    });
+    await expect(dialog.getByRole('link', { name: 'dropped.txt' })).toBeVisible();
+    await axeCheck(page);
+
+    const viewerPage = await page.context().newPage();
+    await mockTaskApi(viewerPage, {
+      role: 'viewer',
+      initialAttachments: [{
+        id: 'viewer-attachment',
+        filename: 'shared.png',
+        content_type: 'image/png',
+        size_bytes: 4096,
+        uploaded_by_name: 'Alex',
+        created_at: new Date().toISOString(),
+      }],
+    });
+    await viewerPage.goto('/?task=task-1');
+    const viewerDialog = viewerPage.getByRole('dialog');
+    await expect(viewerDialog.getByRole('heading', { name: 'Attachments' })).toBeVisible();
+    await expect(viewerDialog.locator('input[type="file"]')).toHaveCount(0);
+    await expect(viewerDialog.getByRole('link', { name: 'shared.png' })).toHaveAttribute('href', '/api/attachments/viewer-attachment?workspaceId=workspace-1');
+    await expect(viewerDialog.getByRole('link', { name: 'Preview' })).toHaveAttribute('target', '_blank');
+    await axeCheck(viewerPage);
+  });
+
   test(`task panel markdown, comments, and controls work without serious axe findings in ${theme} theme`, async ({ page }) => {
     await page.addInitScript((initialTheme) => localStorage.setItem('cortex-theme', initialTheme), theme);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

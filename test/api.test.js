@@ -40,6 +40,22 @@ async function api(method, path, { body, headers = {}, anonymous = false } = {})
   let json = null; try { json = await r.json(); } catch (e) { /* no body */ }
   return { status: r.status, json };
 }
+async function uploadAttachment(path, file, { cookie, workspaceId }) {
+  const formData = new FormData();
+  formData.append('file', new Blob([file.contents], { type: file.type || 'application/octet-stream' }), file.name);
+  const response = await fetch(base + path, {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'X-Workspace-Id': workspaceId,
+      Origin: new URL(base).origin,
+    },
+    body: formData,
+  });
+  let json = null;
+  try { json = await response.json(); } catch { /* no JSON response */ }
+  return { status: response.status, json };
+}
 const task = (over = {}) => ({ title: 'T', ws: 'OPEX', owner: 'A', watcher: '', priority: 'med', status: 'todo', day: '2026-11-05', due: '', note: '', createdAt: 1, doneAt: null, ...over });
 
 async function createSessionCookie(userId) {
@@ -113,7 +129,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
-      task_notifications, task_relations, sprint_task_assignments, project_sprints,
+      task_notifications, task_attachments, task_relations, sprint_task_assignments, project_sprints,
       project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
@@ -1708,6 +1724,152 @@ test('notification inbox covers assignment, watched task changes, invitation acc
   assert.equal(accepted.json.notifications[0].workspace_name, `${'Notification module'} workspace`);
   await pool.query('UPDATE invitations SET accepted_at=now() WHERE id=$1', [invitation.rows[0].id]);
   assert.equal((await api('GET', '/api/me/notifications', { headers: { Cookie: fixture.ownerCookie } })).json.unreadCount, 1);
+});
+
+test('task attachments enforce upload limits, safe download headers, and workspace isolation', async () => {
+  const fixture = await createProjectFixture('Attachment module');
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Attachment target');
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'attachment-member');
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'attachment-viewer');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId };
+
+  const missingOrigin = new FormData();
+  missingOrigin.append('file', new Blob(['not uploaded']), 'missing-origin.txt');
+  const noOriginResponse = await fetch(`${base}/api/tasks/${taskRecord.id}/attachments`, {
+    method: 'POST',
+    headers: { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId },
+    body: missingOrigin,
+  });
+  assert.equal(noOriginResponse.status, 403);
+
+  const deniedUpload = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'viewer.txt', contents: 'viewer upload' },
+    { cookie: viewer.cookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(deniedUpload.status, 403);
+
+  const scriptUpload = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'payload.html', type: 'text/html', contents: '<script>window.pwned=true</script>' },
+    { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(scriptUpload.status, 201);
+  assert.equal(scriptUpload.json.attachment.content_type, 'application/octet-stream');
+  const scriptId = scriptUpload.json.attachment.id;
+  const memberUpload = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'member.txt', contents: 'member upload' },
+    { cookie: member.cookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(memberUpload.status, 201);
+  const safeDownload = await fetch(`${base}/api/attachments/${scriptId}?workspaceId=${fixture.workspaceId}&inline=1`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(safeDownload.status, 200);
+  assert.equal(safeDownload.headers.get('content-type'), 'application/octet-stream');
+  assert.match(safeDownload.headers.get('content-disposition'), /^attachment;/);
+  assert.equal(safeDownload.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(safeDownload.headers.get('content-security-policy'), /sandbox/);
+  assert.equal(Buffer.from(await safeDownload.arrayBuffer()).toString(), '<script>window.pwned=true</script>');
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  const pngUpload = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'preview.png', type: 'text/html', contents: pngBytes },
+    { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(pngUpload.status, 201);
+  assert.equal(pngUpload.json.attachment.content_type, 'image/png');
+  const inlineImage = await fetch(`${base}/api/attachments/${pngUpload.json.attachment.id}?workspaceId=${fixture.workspaceId}&inline=1`, {
+    headers: { Cookie: fixture.ownerCookie },
+  });
+  assert.equal(inlineImage.status, 200);
+  assert.match(inlineImage.headers.get('content-disposition'), /^inline;/);
+  assert.equal(inlineImage.headers.get('content-type'), 'image/png');
+
+  const viewerList = await api('GET', `/api/tasks/${taskRecord.id}/attachments`, {
+    headers: { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId },
+  });
+  assert.equal(viewerList.status, 200);
+  assert.equal(viewerList.json.attachments.length, 3);
+  const viewerDownload = await fetch(`${base}/api/attachments/${scriptId}?workspaceId=${fixture.workspaceId}`, {
+    headers: { Cookie: viewer.cookie },
+  });
+  assert.equal(viewerDownload.status, 200);
+  assert.match(viewerDownload.headers.get('content-disposition'), /^attachment;/);
+  assert.equal(Buffer.from(await viewerDownload.arrayBuffer()).toString(), '<script>window.pwned=true</script>');
+
+  const tooLarge = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'large.bin', contents: Buffer.alloc(10 * 1024 * 1024 + 1) },
+    { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(tooLarge.status, 413);
+  assert.match(tooLarge.json.error, /10 MB/);
+
+  for (let index = 3; index < 25; index++) {
+    const uploaded = await uploadAttachment(
+      `/api/tasks/${taskRecord.id}/attachments`,
+      { name: `file-${index}.txt`, contents: 'x' },
+      { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+    );
+    assert.equal(uploaded.status, 201);
+  }
+  const overTaskLimit = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'file-26.txt', contents: 'x' },
+    { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+  );
+  assert.equal(overTaskLimit.status, 413);
+  assert.match(overTaskLimit.json.error, /at most 25 files/);
+
+  const quotaTask = await createProjectTask(fixture, fixture.project, 'Quota target');
+  const originalQuota = process.env.ATTACHMENT_LIMIT_MB;
+  process.env.ATTACHMENT_LIMIT_MB = '1';
+  try {
+    const overQuota = await uploadAttachment(
+      `/api/tasks/${quotaTask.id}/attachments`,
+      { name: 'quota.bin', contents: Buffer.alloc(1024 * 1024) },
+      { cookie: fixture.ownerCookie, workspaceId: fixture.workspaceId },
+    );
+    assert.equal(overQuota.status, 413);
+    assert.match(overQuota.json.error, /workspace storage quota/);
+  } finally {
+    if (originalQuota === undefined) delete process.env.ATTACHMENT_LIMIT_MB;
+    else process.env.ATTACHMENT_LIMIT_MB = originalQuota;
+  }
+
+  const history = await api('GET', `/api/tasks/${taskRecord.id}/history`, { headers });
+  assert.ok(history.json.history.some((entry) => entry.action === 'attached_file'));
+
+  const foreign = await createProjectFixture('Attachment foreign');
+  const foreignMember = await addWorkspaceRole(foreign.workspaceId, 'member', 'attachment-foreign');
+  const foreignHeaders = { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreign.workspaceId };
+  const foreignTask = await api('GET', `/api/tasks/${taskRecord.id}/attachments`, { headers: foreignHeaders });
+  const unknownTask = await api('GET', `/api/tasks/${crypto.randomUUID()}/attachments`, { headers: foreignHeaders });
+  assert.equal(foreignTask.status, 404);
+  assert.deepEqual(foreignTask.json, unknownTask.json);
+  const foreignDownload = await api('GET', `/api/attachments/${scriptId}`, {
+    headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreign.workspaceId },
+  });
+  const unknownDownload = await api('GET', `/api/attachments/${crypto.randomUUID()}`, {
+    headers: { Cookie: foreignMember.cookie, 'X-Workspace-Id': foreign.workspaceId },
+  });
+  assert.equal(foreignDownload.status, 404);
+  assert.deepEqual(foreignDownload.json, unknownDownload.json);
+  const foreignUpload = await uploadAttachment(
+    `/api/tasks/${taskRecord.id}/attachments`,
+    { name: 'foreign.txt', contents: 'x' },
+    { cookie: foreignMember.cookie, workspaceId: foreign.workspaceId },
+  );
+  const unknownUpload = await uploadAttachment(
+    `/api/tasks/${crypto.randomUUID()}/attachments`,
+    { name: 'unknown.txt', contents: 'x' },
+    { cookie: foreignMember.cookie, workspaceId: foreign.workspaceId },
+  );
+  assert.equal(foreignUpload.status, 404);
+  assert.deepEqual(foreignUpload.json, unknownUpload.json);
 });
 
 test('subtasks support status, workspace-member assignees, progress rollup, and scoped access', async () => {

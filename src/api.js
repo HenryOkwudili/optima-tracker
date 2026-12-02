@@ -10,8 +10,9 @@ export async function apiRequest(path, { method = 'GET', body, signal, workspace
   const requestBody = body === undefined && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
     ? {}
     : body;
+  const isFormData = typeof FormData !== 'undefined' && requestBody instanceof FormData;
   const headers = {};
-  if (requestBody !== undefined) headers['Content-Type'] = 'application/json';
+  if (requestBody !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
   if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
   let response;
   try {
@@ -19,7 +20,7 @@ export async function apiRequest(path, { method = 'GET', body, signal, workspace
       method,
       credentials: 'same-origin',
       headers: Object.keys(headers).length ? headers : undefined,
-      body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
+      body: requestBody === undefined ? undefined : isFormData ? requestBody : JSON.stringify(requestBody),
       signal,
     });
   } catch (error) {

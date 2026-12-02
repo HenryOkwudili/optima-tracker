@@ -4,6 +4,7 @@ import Icon from './Icon.jsx';
 import MarkdownContent from './MarkdownContent.jsx';
 import TaskCustomFieldsPanel from './TaskCustomFieldsPanel.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
+import TaskAttachmentsPanel from './TaskAttachmentsPanel.jsx';
 import { PRIORITIES, STATUSES, toDateInput } from '../utils.js';
 
 const blankTask = (status = 'todo', day = toDateInput()) => ({
@@ -331,6 +332,7 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
               workspaceId={workspaceId}
             />
           )}
+          {!isNew && <TaskAttachmentsPanel canWrite={canWrite} taskId={task.id} workspaceId={workspaceId} />}
           {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-200" role="alert">{error}</p>}
           {!isNew && (
             <section className="grid gap-4 border-t border-slate-100 pt-4 dark:border-[#242a33]">

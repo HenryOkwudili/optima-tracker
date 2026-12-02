@@ -40,6 +40,7 @@ The first account is created through the setup screen. Subsequent access require
 | `SMTP_SECURE` | no | Set to `true` for direct TLS or `false` to disable it. |
 | `SMTP_USER` / `SMTP_PASS` | no | Optional SMTP credentials; set both or neither. |
 | `SMTP_FROM` | for email | Sender address, e.g. `Cortex Tracker <tracker@example.com>`. |
+| `ATTACHMENT_LIMIT_MB` | no | Per-workspace attachment storage limit in MB; defaults to `500`. |
 
 ## 5. How it behaves
 
@@ -110,4 +111,5 @@ The benchmark defaults to 20,000 tasks as specified in BRD section 11. Set `BENC
 
 - Sign-in and workspace access control protect tracker data.
 - Notifications appear in the bell and Inbox. Password-reset emails use the optional SMTP settings above; without SMTP, the app continues to work but cannot deliver reset links.
+- Task attachments support picker and drag-and-drop uploads up to 10 MB each and 25 per task. They are stored in PostgreSQL under the workspace quota; downloads are sandboxed and default to attachment disposition.
 - Realtime is polling, not push. A change can take up to 4 seconds to appear on another screen.

@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const multer = require('multer');
 const { write } = require('../db/write');
 const { recordTaskHistory } = require('../domain/task-history');
 const { validateCustomFieldValue } = require('../domain/custom-fields');
@@ -10,6 +11,36 @@ const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const WRITER_ROLES = ['member', 'admin', 'owner'];
 const BOARD_STATUSES = new Set(['todo', 'doing', 'done', 'merged', 'closed']);
+const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
+const MAX_ATTACHMENTS_PER_TASK = 25;
+const INLINE_ATTACHMENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
+const parseAttachmentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_SIZE, files: 1, fields: 0, parts: 1 },
+}).single('file');
+
+function attachmentContentType(buffer) {
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  const gifHeader = buffer.subarray(0, 6).toString('ascii');
+  if (gifHeader === 'GIF87a' || gifHeader === 'GIF89a') return 'image/gif';
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+  return 'application/octet-stream';
+}
+
+function attachmentFilename(originalname) {
+  return originalname.replaceAll('\\', '/').split('/').pop()
+    .replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+function attachmentQuotaBytes() {
+  const megabytes = process.env.ATTACHMENT_LIMIT_MB === undefined ? 500 : Number(process.env.ATTACHMENT_LIMIT_MB);
+  if (!Number.isSafeInteger(megabytes) || megabytes < 1 || megabytes > Math.floor(Number.MAX_SAFE_INTEGER / (1024 * 1024))) {
+    throw new Error('ATTACHMENT_LIMIT_MB must be a positive whole number.');
+  }
+  return megabytes * 1024 * 1024;
+}
 
 function findMentionedMembers(body, members) {
   const mentions = new Set();
@@ -1089,6 +1120,169 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Could not delete task comment.' });
+    }
+  });
+
+  app.get('/api/tasks/:taskId/attachments', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task) return;
+    try {
+      const { rows } = await pool.query(
+        `SELECT a.id,a.filename,a.content_type,a.size_bytes,a.uploaded_by,
+                u.display_name AS uploaded_by_name,a.created_at
+         FROM task_attachments a
+         LEFT JOIN users u ON u.id=a.uploaded_by
+         WHERE a.task_id=$1 AND a.workspace_id=$2 AND a.project_id=$3
+         ORDER BY a.created_at,a.id`,
+        [task.id, task.workspace_id, task.project_id],
+      );
+      res.json({ attachments: rows });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not load task attachments.' });
+    }
+  });
+
+  async function authorizeAttachmentUpload(req, res, next) {
+    try {
+      const task = await loadScopedTask(req, res);
+      if (!task || !requireWriter(req, res)) return;
+      if (task.archived_at) return res.status(409).json({ error: 'This project is archived and read-only.' });
+      req.attachmentTask = task;
+      parseAttachmentUpload(req, res, (error) => {
+        if (!error) return next();
+        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+          return res.status(413).json({ error: 'Files must be 10 MB or smaller.' });
+        }
+        const message = error instanceof multer.MulterError
+          ? 'Upload one file at a time.'
+          : 'The uploaded file could not be read.';
+        return res.status(400).json({ error: message });
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not authorize the attachment upload.' });
+    }
+  }
+
+  app.post('/api/tasks/:taskId/attachments', requireUser, authorizeAttachmentUpload, async (req, res) => {
+    const file = req.file;
+    if (!file || file.size === 0) return res.status(400).json({ error: 'Choose a non-empty file to upload.' });
+    const filename = attachmentFilename(file.originalname);
+    if (!filename || filename.length > 255) {
+      return res.status(400).json({ error: 'File names must contain 1-255 characters.' });
+    }
+    let quotaBytes;
+    try {
+      quotaBytes = attachmentQuotaBytes();
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ error: 'Attachment storage is not configured correctly.' });
+    }
+    const task = req.attachmentTask;
+    const contentType = attachmentContentType(file.buffer);
+    try {
+      const { result } = await write(pool, async (client) => {
+        await client.query('SELECT id FROM workspaces WHERE id=$1 FOR UPDATE', [task.workspace_id]);
+        const count = await client.query(
+          'SELECT count(*)::int AS count FROM task_attachments WHERE task_id=$1 AND workspace_id=$2',
+          [task.id, task.workspace_id],
+        );
+        if (count.rows[0].count >= MAX_ATTACHMENTS_PER_TASK) {
+          return { status: 413, error: 'A task can have at most 25 files.' };
+        }
+        const usage = await client.query(
+          'SELECT COALESCE(sum(size_bytes),0)::bigint AS bytes FROM task_attachments WHERE workspace_id=$1',
+          [task.workspace_id],
+        );
+        if (BigInt(usage.rows[0].bytes) + BigInt(file.size) > BigInt(quotaBytes)) {
+          return { status: 413, error: 'This upload would exceed the workspace storage quota.' };
+        }
+        const inserted = await client.query(
+          `INSERT INTO task_attachments
+             (workspace_id,project_id,task_id,filename,content_type,size_bytes,data,uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           RETURNING id,filename,content_type,size_bytes,uploaded_by,created_at`,
+          [task.workspace_id, task.project_id, task.id, filename, contentType, file.size, file.buffer, req.user.id],
+        );
+        const attachment = inserted.rows[0];
+        const historyValue = {
+          id: attachment.id,
+          filename: attachment.filename,
+          size: attachment.size_bytes,
+          contentType: attachment.content_type,
+        };
+        await recordTaskHistory(client, {
+          taskId: task.id,
+          workspaceId: task.workspace_id,
+          projectId: task.project_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'attached_file',
+          changes: [{ field: 'attachment', before: null, after: historyValue }],
+        });
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'upload_task_attachment',
+          targetType: 'attachment',
+          targetId: attachment.id,
+          detail: { taskId: task.id, filename: attachment.filename, size: attachment.size_bytes },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.attachment_added',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { attachmentId: attachment.id, filename: attachment.filename, size: attachment.size_bytes },
+          destination: 'domain',
+        });
+        return { status: 201, attachment };
+      });
+      if (result.status !== 201) return res.status(result.status).json({ error: result.error });
+      res.status(201).json({ attachment: result.attachment });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not save the attachment.' });
+    }
+  });
+
+  app.get('/api/attachments/:attachmentId', requireUser, async (req, res) => {
+    const workspaceId = req.get('x-workspace-id') || req.query.workspaceId || '';
+    if (typeof workspaceId !== 'string'
+      || !UUID_PATTERN.test(workspaceId)
+      || !UUID_PATTERN.test(req.params.attachmentId)) {
+      return res.status(404).json({ error: 'That attachment was not found.' });
+    }
+    const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+    if (!membership) return res.status(404).json({ error: 'That attachment was not found.' });
+    try {
+      const { rows } = await pool.query(
+        `SELECT a.filename,a.content_type,a.data
+         FROM task_attachments a
+         JOIN docs d ON d.coll='tasks' AND d.id::text=a.task_id::text
+           AND d.workspace_id::text=a.workspace_id::text AND d.project_id::text=a.project_id::text
+         JOIN projects p ON p.id::text=a.project_id::text AND p.workspace_id::text=a.workspace_id::text
+         WHERE a.id=$1 AND a.workspace_id=$2 AND d.deleted_at IS NULL`,
+        [req.params.attachmentId, workspaceId],
+      );
+      if (!rows.length) return res.status(404).json({ error: 'That attachment was not found.' });
+      const attachment = rows[0];
+      const inline = req.query.inline === '1' && INLINE_ATTACHMENT_TYPES.has(attachment.content_type);
+      const fallbackName = attachment.filename.replace(/[^\x20-\x7e]|["\\;]/g, '_');
+      const encodedName = encodeURIComponent(attachment.filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
+      res.setHeader('Content-Type', attachment.content_type);
+      res.setHeader(
+        'Content-Disposition',
+        `${inline ? 'inline' : 'attachment'}; filename="${fallbackName}"; filename*=UTF-8''${encodedName}`,
+      );
+      return res.send(attachment.data);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not download the attachment.' });
     }
   });
 };
