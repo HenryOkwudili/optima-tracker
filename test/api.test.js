@@ -112,6 +112,7 @@ test.before(async () => {
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
       task_relations,
+      project_field_views, task_custom_field_values, project_custom_fields,
       task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
       invitations, password_resets, sessions, workspace_members, workspaces,
@@ -1603,4 +1604,190 @@ test('relations work across same-workspace projects, display direction, and reje
   assert.deepEqual(foreignTarget.json, unknownTarget.json);
 
   assert.equal((await api('DELETE', `/api/relations/${firstEdge.json.relationId}`, { headers })).status, 200);
+});
+
+test('custom fields validate task values, clean removed choices, and enforce workspace roles', async () => {
+  const fixture = await createProjectFixture('Custom fields');
+  const taskRecord = await createProjectTask(fixture, fixture.project, 'Custom field task');
+  const headers = { Cookie: fixture.ownerCookie, 'X-Workspace-Id': fixture.workspaceId, Origin: fixture.origin };
+  const projectPath = `/api/workspaces/${fixture.workspaceId}/projects/${fixture.project.id}`;
+  const taskPath = `/api/tasks/${taskRecord.id}/custom-fields`;
+  const createField = (body, requestHeaders = headers) => api('POST', `${projectPath}/custom-fields`, { body, headers: requestHeaders });
+  const invalidChoice = await createField({ name: 'Release Stage', fieldType: 'choice', choices: [] });
+  assert.equal(invalidChoice.status, 400);
+  assert.match(invalidChoice.json.error, /at least one choice/i);
+
+  const choiceField = await createField({ name: 'Release Stage', fieldType: 'choice', choices: ['Open', 'Closed'] });
+  assert.equal(choiceField.status, 201);
+  assert.deepEqual(choiceField.json.field.choices, ['Open', 'Closed']);
+  assert.equal((await createField({ name: 'release stage', fieldType: 'text' })).status, 409);
+
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'custom-field-editor');
+  const memberHeaders = { Cookie: member.cookie, 'X-Workspace-Id': fixture.workspaceId, Origin: fixture.origin };
+  assert.equal((await createField({ name: 'Member field', fieldType: 'text' }, memberHeaders)).status, 403);
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'custom-field-reader');
+  const viewerHeaders = { Cookie: viewer.cookie, 'X-Workspace-Id': fixture.workspaceId, Origin: fixture.origin };
+  const readOnly = await api('GET', taskPath, { headers: viewerHeaders });
+  assert.equal(readOnly.status, 200);
+  assert.equal((await api('PUT', `${taskPath}/${choiceField.json.field.id}`, {
+    body: { value: 'Open' },
+    headers: viewerHeaders,
+  })).status, 403);
+
+  assert.equal((await api('PUT', `${taskPath}/${choiceField.json.field.id}`, {
+    body: { value: 'Open' },
+    headers: memberHeaders,
+  })).status, 200);
+  const invalidValue = await api('PUT', `${taskPath}/${choiceField.json.field.id}`, {
+    body: { value: 'In progress' },
+    headers: memberHeaders,
+  });
+  assert.equal(invalidValue.status, 400);
+  assert.match(invalidValue.json.error, /Release Stage/);
+
+  const projectTasks = await api('GET', `${projectPath}/tasks`, { headers: memberHeaders });
+  assert.equal(projectTasks.status, 200);
+  assert.equal(projectTasks.json.tasks.find((item) => item.id === taskRecord.id).customFieldValues[choiceField.json.field.id], 'Open');
+  const savedFieldView = await api('POST', `${projectPath}/field-views`, {
+    body: { name: 'Open release tasks', fieldFilters: { [choiceField.json.field.id]: 'Open' } },
+    headers: memberHeaders,
+  });
+  assert.equal(savedFieldView.status, 201);
+  const savedViews = await api('GET', `${projectPath}/field-views`, { headers: memberHeaders });
+  assert.ok(savedViews.json.views.some((view) => view.id === savedFieldView.json.view.id));
+  assert.equal((await api('POST', `${projectPath}/field-views`, {
+    body: { name: 'Invalid field view', fieldFilters: { '00000000-0000-4000-8000-000000000000': 'Open' } },
+    headers: memberHeaders,
+  })).status, 400);
+  assert.equal((await api('DELETE', `${projectPath}/field-views/${savedFieldView.json.view.id}`, {
+    headers: viewerHeaders,
+  })).status, 403);
+
+  const removedChoice = await api('PATCH', `${projectPath}/custom-fields/${choiceField.json.field.id}`, {
+    body: { choices: ['Closed'] },
+    headers,
+  });
+  assert.equal(removedChoice.status, 200);
+  assert.deepEqual(removedChoice.json.field.choices, ['Closed']);
+  const cleanedChoiceValue = await pool.query(
+    'SELECT 1 FROM task_custom_field_values WHERE field_id=$1 AND task_id=$2',
+    [choiceField.json.field.id, taskRecord.id],
+  );
+  assert.equal(cleanedChoiceValue.rowCount, 0);
+  const cleanedView = await pool.query(
+    `SELECT 1 FROM project_field_views
+     WHERE id=$1 AND field_filters ? $2 AND field_filters->>$2='Open'`,
+    [savedFieldView.json.view.id, choiceField.json.field.id],
+  );
+  assert.equal(cleanedView.rowCount, 0);
+
+  const numberField = await createField({ name: 'Effort', fieldType: 'number' });
+  const invalidNumber = await api('PUT', `${taskPath}/${numberField.json.field.id}`, {
+    body: { value: 'large' },
+    headers: memberHeaders,
+  });
+  assert.equal(invalidNumber.status, 400);
+  assert.match(invalidNumber.json.error, /Effort/);
+  assert.equal((await api('PUT', `${taskPath}/${numberField.json.field.id}`, {
+    body: { value: 4.5 },
+    headers: memberHeaders,
+  })).status, 200);
+  assert.equal((await api('PUT', `${taskPath}/${numberField.json.field.id}`, {
+    body: { value: null },
+    headers: memberHeaders,
+  })).status, 200);
+
+  const dateField = await createField({ name: 'Target date', fieldType: 'date' });
+  assert.equal((await api('PUT', `${taskPath}/${dateField.json.field.id}`, {
+    body: { value: '2026-02-31' },
+    headers: memberHeaders,
+  })).status, 400);
+  assert.equal((await api('PUT', `${taskPath}/${dateField.json.field.id}`, {
+    body: { value: '2026-02-28' },
+    headers: memberHeaders,
+  })).status, 200);
+  const checkboxField = await createField({ name: 'Customer approved', fieldType: 'checkbox' });
+  assert.equal((await api('PUT', `${taskPath}/${checkboxField.json.field.id}`, {
+    body: { value: 'true' },
+    headers: memberHeaders,
+  })).status, 400);
+  assert.equal((await api('PUT', `${taskPath}/${checkboxField.json.field.id}`, {
+    body: { value: true },
+    headers: memberHeaders,
+  })).status, 200);
+
+  const defaultProject = await pool.query(
+    'SELECT id FROM projects WHERE workspace_id=$1 AND is_legacy_default',
+    [fixture.workspaceId],
+  );
+  assert.equal(defaultProject.rowCount, 1);
+  const legacyTask = await api('POST', '/api/tasks', {
+    body: { data: task({ title: 'Legacy custom field task' }) },
+    headers,
+  });
+  assert.equal(legacyTask.status, 201);
+  const legacyProjectPath = `/api/workspaces/${fixture.workspaceId}/projects/${defaultProject.rows[0].id}`;
+  const legacyField = await api('POST', `${legacyProjectPath}/custom-fields`, {
+    body: { name: 'Release train', fieldType: 'choice', choices: ['Alpha', 'Beta'] },
+    headers,
+  });
+  assert.equal(legacyField.status, 201);
+  assert.equal((await api('PUT', `/api/tasks/${legacyTask.json.id}/custom-fields/${legacyField.json.field.id}`, {
+    body: { value: 'Beta' },
+    headers,
+  })).status, 200);
+  const syncedTasks = await api('GET', '/api/sync', { headers });
+  assert.ok(syncedTasks.json.customFields.some((field) => field.id === legacyField.json.field.id));
+  assert.equal(
+    syncedTasks.json.tasks.find((item) => item.id === legacyTask.json.id).data.customFieldValues[legacyField.json.field.id],
+    'Beta',
+  );
+
+  const foreignWorkspace = await createProjectFixture('Custom field isolation');
+  const foreignTask = await createProjectTask(foreignWorkspace, foreignWorkspace.project, 'Foreign custom field task');
+  const foreignOwner = await addWorkspaceRole(foreignWorkspace.workspaceId, 'owner', 'isolated-custom-fields');
+  const foreignHeaders = { Cookie: foreignOwner.cookie, 'X-Workspace-Id': foreignWorkspace.workspaceId };
+  const foreignTaskValues = await api('GET', taskPath, { headers: foreignHeaders });
+  const unknownTaskValues = await api('GET', '/api/tasks/unknown-custom-field-task/custom-fields', { headers: foreignHeaders });
+  assert.equal(foreignTaskValues.status, 404);
+  assert.deepEqual(foreignTaskValues.json, unknownTaskValues.json);
+  const foreignTaskValue = await api('PUT', `${taskPath}/${choiceField.json.field.id}`, {
+    body: { value: 'Closed' },
+    headers: foreignHeaders,
+  });
+  const unknownTaskValue = await api('PUT', '/api/tasks/unknown-custom-field-task/custom-fields/00000000-0000-4000-8000-000000000000', {
+    body: { value: 'Closed' },
+    headers: foreignHeaders,
+  });
+  assert.equal(foreignTaskValue.status, 404);
+  assert.deepEqual(foreignTaskValue.json, unknownTaskValue.json);
+  const foreignProjectFields = await api('GET', `/api/workspaces/${foreignWorkspace.workspaceId}/projects/${fixture.project.id}/custom-fields`, { headers: foreignHeaders });
+  const unknownProjectFields = await api('GET', `/api/workspaces/${foreignWorkspace.workspaceId}/projects/00000000-0000-4000-8000-000000000000/custom-fields`, { headers: foreignHeaders });
+  assert.equal(foreignProjectFields.status, 404);
+  assert.deepEqual(foreignProjectFields.json, unknownProjectFields.json);
+  const foreignFieldView = await api('GET', `/api/workspaces/${foreignWorkspace.workspaceId}/projects/${fixture.project.id}/field-views`, { headers: foreignHeaders });
+  const unknownFieldView = await api('GET', `/api/workspaces/${foreignWorkspace.workspaceId}/projects/00000000-0000-4000-8000-000000000000/field-views`, { headers: foreignHeaders });
+  assert.equal(foreignFieldView.status, 404);
+  assert.deepEqual(foreignFieldView.json, unknownFieldView.json);
+  assert.notEqual(foreignTask.id, taskRecord.id);
+
+  assert.equal((await api('DELETE', `${projectPath}/custom-fields/${choiceField.json.field.id}`, { headers })).status, 200);
+  const removedFieldValue = await pool.query(
+    'SELECT 1 FROM task_custom_field_values WHERE field_id=$1',
+    [choiceField.json.field.id],
+  );
+  assert.equal(removedFieldValue.rowCount, 0);
+  const fieldAudit = await pool.query(
+    `SELECT count(*)::int AS count FROM audit_log
+     WHERE workspace_id=$1 AND target_type='custom_field' AND target_id=$2`,
+    [fixture.workspaceId, choiceField.json.field.id],
+  );
+  assert.ok(fieldAudit.rows[0].count >= 3);
+  const fieldEvents = await pool.query(
+    `SELECT count(*)::int AS count FROM domain_events e
+     JOIN domain_outbox o ON o.event_id=e.id
+     WHERE e.workspace_id=$1 AND e.aggregate_id=$2 AND e.event_type='project.custom_field_created'`,
+    [fixture.workspaceId, fixture.project.id],
+  );
+  assert.ok(fieldEvents.rows[0].count >= 1);
 });

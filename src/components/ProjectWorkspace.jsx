@@ -1,141 +1,26 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
 import { toDateInput } from '../utils.js';
+import ProjectCustomFieldsPanel from './ProjectCustomFieldsPanel.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
-
-const button = 'rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#343b47] dark:text-slate-200 dark:hover:bg-[#1b2028]';
-const primary = 'rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e] disabled:cursor-not-allowed disabled:opacity-50';
-const field = 'h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100';
-const panel = 'rounded-xl border border-slate-200 bg-white p-4 dark:border-[#242a33] dark:bg-[#14171c]';
-const CATEGORIES = [
-  { value: 'todo', label: 'To do' },
-  { value: 'active', label: 'In progress' },
-  { value: 'done', label: 'Done' },
-];
+import {
+  LabelRow,
+  ProjectForm,
+  projectButton as button,
+  projectField as field,
+  projectPanel as panel,
+  projectPrimaryButton as primary,
+  StatusRow,
+  statusCategories as CATEGORIES,
+} from './ProjectEditorComponents.jsx';
 
 function projectPath(workspaceId, projectId) {
   return `/api/workspaces/${workspaceId}/projects/${projectId}`;
 }
 
-function ProjectForm({ members, onCancel, onCreate }) {
-  const [values, setValues] = useState({ name: '', key: '', colour: '#86BC25', description: '', leadId: '' });
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    setError('');
-    setSaving(true);
-    try {
-      await onCreate({ ...values, leadId: values.leadId || null });
-    } catch (createError) {
-      setError(createError.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 p-4">
-      <form aria-labelledby="create-project-title" aria-modal="true" className={`grid w-full max-w-xl gap-4 ${panel}`} onSubmit={submit} role="dialog">
-        <div>
-          <h2 className="text-lg font-semibold" id="create-project-title">Create project</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">A project starts with To do, In progress, and Done statuses.</p>
-        </div>
-        <label className="grid gap-1 text-sm">Project name
-          <input autoFocus className={field} maxLength={80} onChange={(event) => setValues({ ...values, name: event.target.value })} required value={values.name} />
-        </label>
-        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-          <label className="grid gap-1 text-sm">Project key
-            <input className={field} maxLength={8} onChange={(event) => setValues({ ...values, key: event.target.value.toUpperCase() })} pattern="[A-Z][A-Z0-9]{1,7}" placeholder="e.g. OPS" required value={values.key} />
-            <span className="text-xs text-slate-500">2–8 characters, beginning with a letter.</span>
-          </label>
-          <label className="grid gap-1 text-sm">Colour
-            <input aria-label="Project colour" className="h-10 w-16 rounded border border-slate-300 p-1 dark:border-slate-600" onChange={(event) => setValues({ ...values, colour: event.target.value })} type="color" value={values.colour} />
-          </label>
-        </div>
-        <label className="grid gap-1 text-sm">Description
-          <textarea className="min-h-20 rounded-lg border border-slate-200 bg-white p-3 text-sm dark:border-[#343b47] dark:bg-[#14171c]" maxLength={2000} onChange={(event) => setValues({ ...values, description: event.target.value })} value={values.description} />
-        </label>
-        <label className="grid gap-1 text-sm">Project lead
-          <select className={field} onChange={(event) => setValues({ ...values, leadId: event.target.value })} value={values.leadId}>
-            <option value="">No project lead</option>
-            {members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}
-          </select>
-        </label>
-        {error && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button className={button} onClick={onCancel} type="button">Cancel</button>
-          <button className={primary} disabled={saving} type="submit">{saving ? 'Creating…' : 'Create project'}</button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function StatusRow({ status, statuses, taskCount, disabled, onDelete, onMove, onSave }) {
-  const [name, setName] = useState(status.name);
-  const [category, setCategory] = useState(status.category);
-  const [colour, setColour] = useState(status.colour);
-  const [replacementStatusId, setReplacementStatusId] = useState('');
-  const canDelete = statuses.length > 2;
-
-  useEffect(() => {
-    setName(status.name);
-    setCategory(status.category);
-    setColour(status.colour);
-  }, [status]);
-
-  return (
-    <div className="grid gap-2 border-t border-slate-100 py-3 dark:border-[#242a33] sm:grid-cols-[minmax(120px,1fr)_150px_58px_auto]">
-      <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Status name
-        <input aria-label={`Name for ${status.name}`} className={field} maxLength={40} onChange={(event) => setName(event.target.value)} value={name} />
-      </label>
-      <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Category
-        <select aria-label={`Category for ${status.name}`} className={field} onChange={(event) => setCategory(event.target.value)} value={category}>
-          {CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Colour
-        <input aria-label={`Colour for ${status.name}`} className="h-10 w-14 rounded border border-slate-300 p-1 dark:border-slate-600" onChange={(event) => setColour(event.target.value)} type="color" value={colour} />
-      </label>
-      <div className="flex flex-wrap items-end gap-1">
-        <button aria-label={`Move ${status.name} up`} className={button} disabled={disabled || status.position === 0} onClick={() => onMove(status.id, -1)} type="button">↑</button>
-        <button aria-label={`Move ${status.name} down`} className={button} disabled={disabled || status.position === statuses.length - 1} onClick={() => onMove(status.id, 1)} type="button">↓</button>
-        <button className={button} disabled={disabled || (name === status.name && category === status.category && colour === status.colour)} onClick={() => onSave(status.id, { name, category, colour })} type="button">Save</button>
-        <select aria-label={`Replacement status for ${status.name}`} className={`${field} min-w-32`} disabled={disabled || taskCount === 0} onChange={(event) => setReplacementStatusId(event.target.value)} value={replacementStatusId}>
-          <option value="">Replacement status…</option>
-          {statuses.filter((item) => item.id !== status.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <button className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900 dark:text-red-300" disabled={disabled || !canDelete || (taskCount > 0 && !replacementStatusId)} onClick={() => onDelete(status.id, replacementStatusId || null)} type="button">Delete ({taskCount})</button>
-      </div>
-    </div>
-  );
-}
-
-function LabelRow({ label, canManage, disabled, onDelete, onSave }) {
-  const [name, setName] = useState(label.name);
-  const [colour, setColour] = useState(label.colour);
-
-  useEffect(() => {
-    setName(label.name);
-    setColour(label.colour);
-  }, [label]);
-
-  return (
-    <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 py-3 dark:border-[#242a33]">
-      <label className="grid min-w-32 flex-1 gap-1 text-xs text-slate-600 dark:text-slate-400">Label name
-        <input aria-label={`Name for label ${label.name}`} className={field} disabled={!canManage || disabled} maxLength={40} onChange={(event) => setName(event.target.value)} value={name} />
-      </label>
-      <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Colour
-        <input aria-label={`Colour for label ${label.name}`} className="h-10 w-14 rounded border border-slate-300 p-1 dark:border-slate-600" disabled={!canManage || disabled} onChange={(event) => setColour(event.target.value)} type="color" value={colour} />
-      </label>
-      {canManage && <>
-        <button className={button} disabled={disabled || (name === label.name && colour === label.colour)} onClick={() => onSave(label.id, { name, colour })} type="button">Save</button>
-        <button className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300" disabled={disabled} onClick={() => onDelete(label.id)} type="button">Delete</button>
-      </>}
-    </div>
-  );
+function formatFieldValue(field, value) {
+  if (value === undefined || value === null || value === '') return '—';
+  return field.field_type === 'checkbox' ? (value ? 'Checked' : 'Unchecked') : String(value);
 }
 
 export default function ProjectWorkspace({ workspace }) {
@@ -159,11 +44,51 @@ export default function ProjectWorkspace({ workspace }) {
   const [newTaskStatus, setNewTaskStatus] = useState('');
   const [newTaskLabels, setNewTaskLabels] = useState([]);
   const [relationsTaskId, setRelationsTaskId] = useState('');
+  const [customFieldFilters, setCustomFieldFilters] = useState({});
+  const [groupFieldId, setGroupFieldId] = useState('');
+  const [sortFieldId, setSortFieldId] = useState('');
+  const [sortDirection, setSortDirection] = useState('asc');
+  const [savedFieldViews, setSavedFieldViews] = useState([]);
+  const [savedFieldViewId, setSavedFieldViewId] = useState('');
+  const [savedFieldViewName, setSavedFieldViewName] = useState('');
   const canCreate = ['member', 'admin', 'owner'].includes(workspace?.role);
   const canAdmin = ['admin', 'owner'].includes(workspace?.role);
   const basePath = workspace ? `/api/workspaces/${workspace.id}/projects` : '';
   const selectedProjectPath = workspace && projectId ? projectPath(workspace.id, projectId) : '';
   const relationsTask = tasks.find((task) => task.id === relationsTaskId);
+  const customFields = project?.customFields || [];
+  const filteredTasks = tasks.filter((task) => customFields.every((field) => {
+    const filter = customFieldFilters[field.id];
+    if (!filter) return true;
+    const value = task.customFieldValues?.[field.id];
+    if (value === undefined || value === null) return false;
+    const text = String(value).toLocaleLowerCase();
+    const query = filter.toLocaleLowerCase();
+    return ['choice', 'checkbox'].includes(field.field_type) ? text === query : text.includes(query);
+  }));
+  const sortField = customFields.find((field) => field.id === sortFieldId);
+  const orderedTasks = [...filteredTasks].sort((a, b) => {
+    if (!sortField) return 0;
+    const left = a.customFieldValues?.[sortField.id];
+    const right = b.customFieldValues?.[sortField.id];
+    if (left === undefined || left === null) return right === undefined || right === null ? 0 : 1;
+    if (right === undefined || right === null) return -1;
+    const compared = sortField.field_type === 'number'
+      ? Number(left) - Number(right)
+      : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+    return sortDirection === 'asc' ? compared : -compared;
+  });
+  const groupField = customFields.find((field) => field.id === groupFieldId);
+  const taskGroups = groupField
+    ? [...orderedTasks.reduce((groups, task) => {
+      const value = task.customFieldValues?.[groupField.id];
+      const key = value === undefined || value === null ? '' : String(value);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(task);
+      return groups;
+    }, new Map())].map(([value, groupedTasks]) => ({ value, tasks: groupedTasks }))
+    : [{ value: '', tasks: orderedTasks }];
+  const activeFieldFilters = Object.values(customFieldFilters).filter(Boolean).length;
 
   function showError(requestError) {
     setDenied(requestError.status === 403);
@@ -206,12 +131,14 @@ export default function ProjectWorkspace({ workspace }) {
     setError('');
     setDenied(false);
     try {
-      const [detailResult, taskResult] = await Promise.all([
+      const [detailResult, taskResult, viewResult] = await Promise.all([
         apiRequest(path),
         apiRequest(`${path}/tasks`),
+        apiRequest(`${path}/field-views`),
       ]);
       setProject(detailResult.project);
       setTasks(taskResult.tasks);
+      setSavedFieldViews(viewResult.views);
       setNewTaskStatus(detailResult.project.statuses.find((item) => item.category === 'todo')?.id || '');
     } catch (requestError) {
       setProject(null);
@@ -230,6 +157,11 @@ export default function ProjectWorkspace({ workspace }) {
     setProject(null);
     setTasks([]);
     setRelationsTaskId('');
+    setCustomFieldFilters({});
+    setGroupFieldId('');
+    setSortFieldId('');
+    setSavedFieldViews([]);
+    setSavedFieldViewId('');
     if (projectId) loadProjectDetails(projectId);
   }, [projectId, workspace?.id]);
 
@@ -273,6 +205,41 @@ export default function ProjectWorkspace({ workspace }) {
       setNewTaskTitle('');
       setNewTaskLabels([]);
       await loadProjectDetails();
+    } catch (requestError) {
+      showError(requestError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFieldView(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const fieldFilters = Object.fromEntries(Object.entries(customFieldFilters).filter(([, value]) => value));
+      const result = await apiRequest(`${selectedProjectPath}/field-views`, {
+        method: 'POST',
+        body: { name: savedFieldViewName, fieldFilters },
+      });
+      setSavedFieldViewName('');
+      setSavedFieldViewId(result.view.id);
+      await refreshProject();
+    } catch (requestError) {
+      showError(requestError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeFieldView(view) {
+    if (!view) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`${selectedProjectPath}/field-views/${view.id}`, { method: 'DELETE' });
+      setSavedFieldViewId('');
+      await refreshProject();
     } catch (requestError) {
       showError(requestError);
     } finally {
@@ -512,6 +479,70 @@ export default function ProjectWorkspace({ workspace }) {
               <h3 className="mr-auto text-lg font-semibold" id="project-tasks-title">Tasks</h3>
               <span className="text-sm text-slate-600 dark:text-slate-400">{tasks.length} total</span>
             </div>
+            {customFields.length > 0 && (
+              <div aria-label="Custom field view controls" className="grid gap-3 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22]">
+                <div className="flex flex-wrap gap-3">
+                  <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Group by field
+                    <select aria-label="Group by custom field" className={field} onChange={(event) => setGroupFieldId(event.target.value)} value={groupFieldId}>
+                      <option value="">No grouping</option>
+                      {customFields.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort by field
+                    <select aria-label="Sort by custom field" className={field} onChange={(event) => setSortFieldId(event.target.value)} value={sortFieldId}>
+                      <option value="">Default order</option>
+                      {customFields.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort direction
+                    <select aria-label="Custom field sort direction" className={field} disabled={!sortFieldId} onChange={(event) => setSortDirection(event.target.value)} value={sortDirection}>
+                      <option value="asc">Ascending</option>
+                      <option value="desc">Descending</option>
+                    </select>
+                  </label>
+                  {activeFieldFilters > 0 && <button className={`${button} self-end`} onClick={() => setCustomFieldFilters({})} type="button">Clear field filters ({activeFieldFilters})</button>}
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  {customFields.map((item) => (
+                    <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400" key={item.id}>Filter {item.name}
+                      {item.field_type === 'choice' ? (
+                        <select aria-label={`Filter ${item.name}`} className={field} onChange={(event) => setCustomFieldFilters((current) => ({ ...current, [item.id]: event.target.value }))} value={customFieldFilters[item.id] || ''}>
+                          <option value="">All choices</option>
+                          {item.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+                        </select>
+                      ) : item.field_type === 'checkbox' ? (
+                        <select aria-label={`Filter ${item.name}`} className={field} onChange={(event) => setCustomFieldFilters((current) => ({ ...current, [item.id]: event.target.value }))} value={customFieldFilters[item.id] || ''}>
+                          <option value="">All values</option>
+                          <option value="true">Checked</option>
+                          <option value="false">Unchecked</option>
+                        </select>
+                      ) : (
+                        <input aria-label={`Filter ${item.name}`} className={field} onChange={(event) => setCustomFieldFilters((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Contains…" value={customFieldFilters[item.id] || ''} />
+                      )}
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-3 border-t border-slate-200 pt-3 dark:border-[#343b47]">
+                  <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Saved custom-field view
+                    <select aria-label="Saved custom-field view" className={field} onChange={(event) => {
+                      const view = savedFieldViews.find((item) => item.id === event.target.value);
+                      setSavedFieldViewId(view?.id || '');
+                      setCustomFieldFilters(view?.fieldFilters || {});
+                    }} value={savedFieldViewId}>
+                      <option value="">Choose saved view</option>
+                      {savedFieldViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
+                    </select>
+                  </label>
+                  {savedFieldViewId && canCreate && !project.archivedAt && <button className={button} disabled={busy} onClick={() => removeFieldView(savedFieldViews.find((view) => view.id === savedFieldViewId))} type="button">Delete saved view</button>}
+                  {canCreate && !project.archivedAt && <form className="flex flex-wrap items-end gap-2" onSubmit={saveFieldView}>
+                    <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Save current filters as
+                      <input aria-label="Saved field view name" className={field} maxLength={60} onChange={(event) => setSavedFieldViewName(event.target.value)} required value={savedFieldViewName} />
+                    </label>
+                    <button className={button} disabled={busy || !savedFieldViewName.trim()} type="submit">{busy ? 'Saving…' : 'Save view'}</button>
+                  </form>}
+                </div>
+              </div>
+            )}
             {!project.archivedAt && canCreate && (
               <form className="grid gap-2 rounded-lg bg-slate-50 p-3 dark:bg-[#181c22] sm:grid-cols-[minmax(180px,1fr)_180px_auto]" onSubmit={createTask}>
                 <label className="sr-only" htmlFor="project-task-title">Task title</label>
@@ -536,22 +567,30 @@ export default function ProjectWorkspace({ workspace }) {
             )}
             {tasks.length === 0
               ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400">{project.archivedAt ? 'This archived project has no tasks.' : 'No tasks yet. Add the first task above.'}</p>
+              : filteredTasks.length === 0
+                ? <p className="py-6 text-center text-sm text-slate-600 dark:text-slate-400" role="status">No tasks match the selected custom field filters.</p>
               : <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
-                  <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-600 dark:border-[#343b47] dark:text-slate-300"><th className="px-2 py-2">Key</th><th className="px-2 py-2">Task</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Labels</th><th className="px-2 py-2">Details</th></tr></thead>
-                  <tbody>{tasks.map((task) => (
-                    <tr className="border-b border-slate-100 last:border-0 dark:border-[#242a33]" key={task.id}>
-                      <td className="px-2 py-3 font-mono text-xs">{task.number}</td>
-                      <td className="px-2 py-3">{task.title}</td>
-                      <td className="px-2 py-3">{task.statusName || task.status}</td>
-                      <td className="px-2 py-3">{task.labels.map((label) => label.name).join(', ') || '—'}</td>
-                      <td className="px-2 py-3">
-                        <button aria-pressed={relationsTaskId === task.id} className={button} onClick={() => setRelationsTaskId((current) => current === task.id ? '' : task.id)} type="button">
-                          {relationsTaskId === task.id ? 'Hide details' : 'Relations and subtasks'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}</tbody>
+                  <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-600 dark:border-[#343b47] dark:text-slate-300"><th className="px-2 py-2">Key</th><th className="px-2 py-2">Task</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Labels</th>{customFields.map((item) => <th className="px-2 py-2" key={item.id}>{item.name}</th>)}<th className="px-2 py-2">Details</th></tr></thead>
+                  {taskGroups.map((group) => (
+                    <tbody key={group.value || 'all'}>
+                      {groupField && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-2 py-2 text-left" colSpan={5 + customFields.length}>{groupField.name}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
+                      {group.tasks.map((task) => (
+                        <tr className="border-b border-slate-100 last:border-0 dark:border-[#242a33]" key={task.id}>
+                          <td className="px-2 py-3 font-mono text-xs">{task.number}</td>
+                          <td className="px-2 py-3">{task.title}</td>
+                          <td className="px-2 py-3">{task.statusName || task.status}</td>
+                          <td className="px-2 py-3">{task.labels.map((label) => label.name).join(', ') || '—'}</td>
+                          {customFields.map((item) => <td className="px-2 py-3" key={item.id}>{formatFieldValue(item, task.customFieldValues?.[item.id])}</td>)}
+                          <td className="px-2 py-3">
+                            <button aria-pressed={relationsTaskId === task.id} className={button} onClick={() => setRelationsTaskId((current) => current === task.id ? '' : task.id)} type="button">
+                              {relationsTaskId === task.id ? 'Hide details' : 'Relations and subtasks'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  ))}
                 </table>
               </div>}
             {relationsTask && (
@@ -564,6 +603,13 @@ export default function ProjectWorkspace({ workspace }) {
               />
             )}
           </section>
+
+          <ProjectCustomFieldsPanel
+            canManage={canAdmin && !project.archivedAt}
+            onChanged={refreshProject}
+            project={project}
+            workspaceId={workspace.id}
+          />
 
           <section aria-labelledby="project-statuses-title" className={`grid gap-3 ${panel}`}>
             <div>

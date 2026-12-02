@@ -30,7 +30,12 @@ const taskFixture = {
   },
 };
 
-async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
+async function mockApi(page, {
+  setupRequired = false,
+  signedIn = true,
+  customFields = [],
+  syncTasks = [taskFixture],
+} = {}) {
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     let response = { status: 200, body: {} };
@@ -54,11 +59,12 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
     } else if (path === '/api/sync') {
       response.body = {
         rev: 1,
-        tasks: [taskFixture],
+        tasks: syncTasks,
         subtasks: [],
         workstreams: ['Operations'],
         owners: ['Alex'],
         assignees: [],
+        customFields,
       };
     } else if (path === `/api/tasks/${taskFixture.id}/comments`) {
       response.body = { comments: [] };
@@ -100,6 +106,7 @@ function projectFixture() {
       { id: 'status-done', name: 'Done', category: 'done', colour: '#22C55E', position: 2 },
     ],
     labels: [],
+    customFields: [],
     nextTaskNumber: 1,
   };
 }
@@ -109,10 +116,13 @@ async function mockProjectApi(page, {
   projects = [],
   projectListStatus = 200,
   listDelay = 0,
+  customFieldWriteStatus = 201,
 } = {}) {
   let project = projects[0] ? structuredClone(projects[0]) : null;
   const projectList = projects.map((item) => structuredClone(item));
   const tasks = [];
+  const customFields = project?.customFields || [];
+  const fieldViews = [];
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
 
@@ -148,6 +158,7 @@ async function mockProjectApi(page, {
         id: 'project-1',
         statuses: projectFixture().statuses,
         labels: [],
+        customFields,
       };
       projectList.push(project);
       return send(201, { project });
@@ -155,6 +166,47 @@ async function mockProjectApi(page, {
 
     const projectRoot = '/api/workspaces/workspace-1/projects/project-1';
     if (requestPath === projectRoot && method === 'GET') return send(200, { project });
+    if (requestPath === `${projectRoot}/field-views` && method === 'GET') return send(200, { views: fieldViews });
+    if (requestPath === `${projectRoot}/field-views` && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const view = { id: `field-view-${fieldViews.length + 1}`, ...input };
+      fieldViews.push(view);
+      return send(201, { view });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/field-views\/[^/]+$/.test(requestPath) && method === 'DELETE') {
+      const viewId = requestPath.split('/').at(-1);
+      const index = fieldViews.findIndex((view) => view.id === viewId);
+      if (index >= 0) fieldViews.splice(index, 1);
+      return send(200, { ok: true });
+    }
+    if (requestPath === `${projectRoot}/custom-fields` && method === 'POST') {
+      if (!['admin', 'owner'].includes(role)) return send(403, { error: 'Only workspace Admins and Owners can manage custom fields.' });
+      if (customFieldWriteStatus !== 201) return send(customFieldWriteStatus, { error: 'Custom fields are unavailable.' });
+      const input = route.request().postDataJSON();
+      const field = {
+        id: `field-${customFields.length + 1}`,
+        name: input.name,
+        field_type: input.fieldType,
+        choices: input.choices || [],
+      };
+      customFields.push(field);
+      project.customFields = customFields;
+      return send(201, { field });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/custom-fields\/[^/]+$/.test(requestPath) && method === 'PATCH') {
+      const fieldId = requestPath.split('/').at(-1);
+      const field = customFields.find((item) => item.id === fieldId);
+      const input = route.request().postDataJSON();
+      Object.assign(field, input);
+      if ('choices' in input) field.choices = input.choices;
+      return send(200, { field });
+    }
+    if (/^\/api\/workspaces\/workspace-1\/projects\/project-1\/custom-fields\/[^/]+$/.test(requestPath) && method === 'DELETE') {
+      const fieldId = requestPath.split('/').at(-1);
+      const index = customFields.findIndex((item) => item.id === fieldId);
+      if (index >= 0) customFields.splice(index, 1);
+      return send(200, { ok: true });
+    }
     if (requestPath === `${projectRoot}/archive` && method === 'POST') {
       project.archivedAt = new Date().toISOString();
       const summary = projectList.find((item) => item.id === project.id);
@@ -186,6 +238,10 @@ async function mockProjectApi(page, {
         status: 'todo',
         statusName: project.statuses.find((item) => item.id === input.statusId)?.name,
         labels: project.labels.filter((item) => input.labelIds.includes(item.id)),
+        customFieldValues: Object.fromEntries(customFields.map((field) => [
+          field.id,
+          field.field_type === 'choice' ? (tasks.length ? 'Closed' : 'Open') : null,
+        ])),
       };
       tasks.push(created);
       return send(201, { id: created.id, task: created, number: created.number, rev: tasks.length });
@@ -377,6 +433,36 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
   });
 
+  test(`custom fields appear and can be filtered, grouped and sorted in the tracker list in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    const customFields = [{
+      id: 'field-release',
+      name: 'Release stage',
+      field_type: 'choice',
+      choices: ['Open', 'Closed'],
+    }];
+    const syncTasks = [
+      { ...taskFixture, id: 'open-task', data: { ...taskFixture.data, title: 'Open release task', customFieldValues: { 'field-release': 'Open' } } },
+      { ...taskFixture, id: 'closed-task', data: { ...taskFixture.data, title: 'Closed release task', customFieldValues: { 'field-release': 'Closed' } } },
+    ];
+    await mockApi(page, { customFields, syncTasks });
+    await page.goto('/');
+    const table = page.getByRole('table');
+    await expect(table.getByRole('columnheader', { name: 'Release stage' })).toBeVisible();
+    await page.getByLabel('Filter Release stage').selectOption('Open');
+    await expect(table.getByRole('cell', { name: 'Open release task' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: 'Closed release task' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear field filters (1)' }).click();
+
+    await page.getByLabel('Sort by custom field').selectOption('field-release');
+    await expect(table.locator('tbody tr').first()).toContainText('Closed release task');
+    await page.getByLabel('Custom field sort direction').selectOption('desc');
+    await expect(table.locator('tbody tr').first()).toContainText('Open release task');
+    await page.getByLabel('Group by custom field').selectOption('field-release');
+    await expect(page.getByText('Release stage: Open (1)')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
+
   test(`project workspace has no serious ${theme}-theme accessibility violations`, async ({ page }) => {
     await setTheme(page, theme);
     await mockProjectApi(page, { projects: [projectFixture()] });
@@ -387,10 +473,82 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
     await page.getByRole('button', { name: /OPS Operations/ }).click();
     await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
+    await expect(page.getByText('No custom fields defined yet.')).toBeVisible();
     await expectNoLegacyBranding(page);
     await expectNoSeriousAxeViolations(page);
   });
+
+  test(`custom fields support saved filters and axe checks in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await page.getByRole('button', { name: /OPS Operations/ }).click();
+
+    await page.getByLabel('New field name').fill('Release stage');
+    await page.getByLabel('Field type').selectOption('choice');
+    await page.getByLabel('New field choices').fill('Open\nClosed');
+    await page.getByRole('button', { name: 'Add field' }).click();
+    await page.getByLabel('Task title').fill('Prepare release');
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('cell', { name: 'Prepare release' })).toBeVisible();
+    await page.getByLabel('Task title').fill('Close release');
+    await expect(page.getByRole('button', { name: 'Add task' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Add task' }).click();
+    await expect(page.getByRole('cell', { name: 'Close release' })).toBeVisible();
+
+    await expect(page.getByRole('columnheader', { name: 'Release stage' })).toBeVisible();
+    await page.getByLabel('Filter Release stage').selectOption('Open');
+    await expect(page.getByRole('cell', { name: 'Prepare release' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Close release' })).toHaveCount(0);
+    await page.getByLabel('Saved field view name').fill('Open releases');
+    await page.getByRole('button', { name: 'Save view' }).click();
+    await expect(page.getByLabel('Saved custom-field view')).toHaveValue('field-view-1');
+    await expectNoSeriousAxeViolations(page);
+
+    await page.getByLabel('Filter Release stage').selectOption('');
+    await expect(page.getByRole('cell', { name: 'Close release' })).toBeVisible();
+    await page.getByLabel('Saved custom-field view').selectOption('field-view-1');
+    await expect(page.getByRole('cell', { name: 'Close release' })).toHaveCount(0);
+    await page.getByLabel('Group by custom field').selectOption('field-1');
+    await expect(page.getByText('Release stage: Open (1)')).toBeVisible();
+    await expectNoSeriousAxeViolations(page);
+  });
 }
+
+test('theme controls switch the page and sidebar even when the OS prefers dark', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await mockApi(page);
+  await page.goto('/');
+
+  const colors = () => page.evaluate(() => ({
+    theme: localStorage.getItem('cortex-theme'),
+    dark: document.documentElement.classList.contains('dark'),
+    shell: getComputedStyle(document.querySelector('#root > div')).backgroundColor,
+    sidebar: getComputedStyle(document.querySelector('aside')).backgroundColor,
+  }));
+  await expect(page.getByRole('button', { name: 'dark theme', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(colors).toEqual({
+    theme: 'dark',
+    dark: true,
+    shell: 'rgb(12, 14, 17)',
+    sidebar: 'rgb(11, 13, 16)',
+  });
+
+  await page.getByRole('button', { name: 'light theme', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'light theme', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(colors).toEqual({
+    theme: 'light',
+    dark: false,
+    shell: 'rgb(244, 245, 247)',
+    sidebar: 'rgb(255, 255, 255)',
+  });
+  await expectNoSeriousAxeViolations(page);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'light theme', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(colors).toMatchObject({ theme: 'light', dark: false, sidebar: 'rgb(255, 255, 255)' });
+});
 
 test('authenticated task deletion sends JSON and removes the task from the tracker', async ({ page }) => {
   let tasks = [structuredClone(taskFixture)];
@@ -540,6 +698,31 @@ test('project list displays loading and permission-denied states', async ({ page
   await expect(page.getByRole('alert')).toContainText('permission');
   await expectNoLegacyBranding(page);
   await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
+});
+
+test('project viewers can read custom fields but cannot manage them', async ({ page }) => {
+  const project = {
+    ...projectFixture(),
+    customFields: [{ id: 'field-1', name: 'Release stage', field_type: 'choice', choices: ['Open', 'Closed'] }],
+  };
+  await mockProjectApi(page, { role: 'viewer', projects: [project] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: /OPS Operations/ }).click();
+  await expect(page.getByText('Only workspace Admins and Owners can manage custom fields.')).toBeVisible();
+  await expect(page.getByLabel('Name for Release stage')).toBeDisabled();
+  await expect(page.getByLabel('New field name')).toHaveCount(0);
+  await expect(page.getByLabel('Filter Release stage')).toBeVisible();
+});
+
+test('custom field manager surfaces server failures', async ({ page }) => {
+  await mockProjectApi(page, { projects: [projectFixture()], customFieldWriteStatus: 503 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('button', { name: /OPS Operations/ }).click();
+  await page.getByLabel('New field name').fill('Release stage');
+  await page.getByRole('button', { name: 'Add field' }).click();
+  await expect(page.getByRole('alert')).toContainText('Custom fields are unavailable.');
 });
 
 test('project list displays a retryable error instead of an empty state on server failure', async ({ page }) => {

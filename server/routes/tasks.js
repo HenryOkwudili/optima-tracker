@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { write } = require('../db/write');
 const { recordTaskHistory } = require('../domain/task-history');
+const { validateCustomFieldValue } = require('../domain/custom-fields');
 const { clean } = require('../domain/validation');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 
@@ -22,7 +23,7 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
       return null;
     }
     const { rows } = await pool.query(
-      `SELECT d.id,d.data,d.workspace_id,d.project_id,d.created_by,d.deleted_at
+      `SELECT d.id,d.data,d.workspace_id,d.project_id,d.created_by,d.deleted_at,p.archived_at
        FROM docs d
        JOIN projects p ON p.id::text=d.project_id AND p.workspace_id=d.workspace_id
        WHERE d.coll='tasks' AND d.id=$1 AND d.workspace_id=$2
@@ -42,6 +43,96 @@ module.exports = function registerTaskRoutes(app, { pool, requireUser, workspace
     res.status(403).json({ error: 'You do not have permission to change this task.' });
     return false;
   }
+
+  app.get('/api/tasks/:taskId/custom-fields', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task) return;
+    try {
+      const { rows } = await pool.query(
+        `SELECT f.id,f.name,f.field_type,f.choices,f.position,v.value
+         FROM project_custom_fields f
+         LEFT JOIN task_custom_field_values v
+           ON v.field_id=f.id AND v.task_id=$1 AND v.workspace_id=f.workspace_id
+             AND v.project_id=f.project_id AND v.task_project_id=$2
+         WHERE f.workspace_id=$3 AND f.project_id=$2::uuid
+         ORDER BY f.position,f.id`,
+        [task.id, task.project_id, task.workspace_id],
+      );
+      res.json({
+        fields: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          type: row.field_type,
+          choices: row.choices,
+          position: row.position,
+          value: row.value,
+        })),
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not load custom task fields.' });
+    }
+  });
+
+  app.put('/api/tasks/:taskId/custom-fields/:fieldId', requireUser, async (req, res) => {
+    const task = await loadScopedTask(req, res);
+    if (!task || !requireWriter(req, res)) return;
+    if (task.archived_at) return res.status(409).json({ error: 'This project is archived and read-only.' });
+    if (!UUID_PATTERN.test(req.params.fieldId)) return res.status(404).json({ error: 'That custom field was not found.' });
+    try {
+      const { result } = await write(pool, async (client) => {
+        const selected = await client.query(
+          `SELECT id,name,field_type,choices FROM project_custom_fields
+           WHERE id=$1 AND workspace_id=$2 AND project_id=$3::uuid`,
+          [req.params.fieldId, task.workspace_id, task.project_id],
+        );
+        if (!selected.rowCount) return { status: 404 };
+        const field = selected.rows[0];
+        const validated = validateCustomFieldValue(field, req.body?.value);
+        if (validated.error) return { status: 400, error: validated.error };
+        if (validated.value === null) {
+          await client.query(
+            `DELETE FROM task_custom_field_values
+             WHERE field_id=$1 AND task_id=$2 AND workspace_id=$3 AND project_id=$4`,
+            [field.id, task.id, task.workspace_id, task.project_id],
+          );
+        } else {
+          await client.query(
+            `INSERT INTO task_custom_field_values
+               (field_id,task_coll,task_id,workspace_id,project_id,task_project_id,value,updated_by)
+             VALUES ($1,'tasks',$2,$3,$4,$5,$6::jsonb,$7)
+             ON CONFLICT (field_id,task_id) DO UPDATE
+             SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by,updated_at=now()`,
+            [field.id, task.id, task.workspace_id, task.project_id, task.project_id, JSON.stringify(validated.value), req.user.id],
+          );
+        }
+        await recordAuditEvent(client, {
+          workspaceId: task.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: validated.value === null ? 'clear_custom_field_value' : 'set_custom_field_value',
+          targetType: 'task',
+          targetId: task.id,
+          detail: { fieldId: field.id, fieldName: field.name },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: task.workspace_id,
+          eventType: 'task.custom_field_value_changed',
+          aggregateType: 'task',
+          aggregateId: task.id,
+          payload: { fieldId: field.id },
+          destination: 'domain',
+        });
+        return { value: validated.value };
+      });
+      if (result.status === 404) return res.status(404).json({ error: 'That custom field was not found.' });
+      if (result.status === 400) return res.status(400).json({ error: result.error });
+      res.json(result);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Could not update the custom task field.' });
+    }
+  });
 
   async function verifyAssignees(client, workspaceId, assigneeIds) {
     for (const userId of assigneeIds) {

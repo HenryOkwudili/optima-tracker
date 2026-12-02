@@ -51,14 +51,138 @@ function QuickAdd({ onQuickAdd }) {
   );
 }
 
-export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus, onCreate, onQuickAdd, onShowAllDates, otherDateTaskCount = 0, sortKey, sortDir, onSort }) {
-  if (!tasks.length) {
+function CustomFieldControls({
+  customFields,
+  filters,
+  onFilter,
+  groupFieldId,
+  onGroup,
+  sortFieldId,
+  onSort,
+  sortDirection,
+  onDirection,
+  onClear,
+}) {
+  const activeFilters = Object.values(filters).filter(Boolean).length;
+  return (
+    <div aria-label="Custom field view controls" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-[#242a33] dark:bg-[#14171c]">
+      <div className="flex flex-wrap gap-3">
+        <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Group by field
+          <select aria-label="Group by custom field" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onGroup(event.target.value)} value={groupFieldId}>
+            <option value="">No grouping</option>
+            {customFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort by field
+          <select aria-label="Sort by custom field" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onSort(event.target.value)} value={sortFieldId}>
+            <option value="">Default order</option>
+            {customFields.map((field) => <option key={field.id} value={field.id}>{field.name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400">Sort direction
+          <select aria-label="Custom field sort direction" className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" disabled={!sortFieldId} onChange={(event) => onDirection(event.target.value)} value={sortDirection}>
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
+        </label>
+        {activeFilters > 0 && <button className="self-end rounded border border-slate-200 px-3 py-2 text-sm dark:border-[#343b47]" onClick={onClear} type="button">Clear field filters ({activeFilters})</button>}
+      </div>
+      <div className="flex flex-wrap gap-3">
+        {customFields.map((field) => (
+          <label className="grid gap-1 text-xs text-slate-600 dark:text-slate-400" key={field.id}>Filter {field.name}
+            {field.field_type === 'choice' ? (
+              <select aria-label={`Filter ${field.name}`} className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onFilter(field.id, event.target.value)} value={filters[field.id] || ''}>
+                <option value="">All choices</option>
+                {field.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+              </select>
+            ) : field.field_type === 'checkbox' ? (
+              <select aria-label={`Filter ${field.name}`} className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onFilter(field.id, event.target.value)} value={filters[field.id] || ''}>
+                <option value="">All values</option>
+                <option value="true">Checked</option>
+                <option value="false">Unchecked</option>
+              </select>
+            ) : (
+              <input aria-label={`Filter ${field.name}`} className="h-9 rounded border border-slate-200 bg-white px-2 text-sm dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-100" onChange={(event) => onFilter(field.id, event.target.value)} placeholder="Contains…" value={filters[field.id] || ''} />
+            )}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function TaskTable({
+  tasks,
+  subtasks,
+  canWrite,
+  onOpen,
+  onStatus,
+  onCreate,
+  onQuickAdd,
+  onShowAllDates,
+  otherDateTaskCount = 0,
+  sortKey,
+  sortDir,
+  onSort,
+  customFields = [],
+}) {
+  const [fieldFilters, setFieldFilters] = useState({});
+  const [groupFieldId, setGroupFieldId] = useState('');
+  const [sortFieldId, setSortFieldId] = useState('');
+  const [sortDirection, setSortDirection] = useState('asc');
+  const filteredTasks = tasks.filter((task) => customFields.every((field) => {
+    const filter = fieldFilters[field.id];
+    if (!filter) return true;
+    const value = task.customFieldValues?.[field.id];
+    if (value === undefined || value === null) return false;
+    const text = String(value).toLocaleLowerCase();
+    const query = filter.toLocaleLowerCase();
+    return ['choice', 'checkbox'].includes(field.field_type) ? text === query : text.includes(query);
+  }));
+  const sortField = customFields.find((field) => field.id === sortFieldId);
+  const orderedTasks = [...filteredTasks].sort((a, b) => {
+    if (!sortField) return 0;
+    const left = a.customFieldValues?.[sortField.id];
+    const right = b.customFieldValues?.[sortField.id];
+    if (left === undefined || left === null) return right === undefined || right === null ? 0 : 1;
+    if (right === undefined || right === null) return -1;
+    const compared = sortField.field_type === 'number'
+      ? Number(left) - Number(right)
+      : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+    return sortDirection === 'asc' ? compared : -compared;
+  });
+  const groupField = customFields.find((field) => field.id === groupFieldId);
+  const taskGroups = groupField
+    ? [...orderedTasks.reduce((groups, task) => {
+      const value = task.customFieldValues?.[groupField.id];
+      const key = value === undefined || value === null ? '' : String(value);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(task);
+      return groups;
+    }, new Map())].map(([value, groupedTasks]) => ({ value, tasks: groupedTasks }))
+    : [{ value: '', tasks: orderedTasks }];
+  const fieldControls = customFields.length > 0 && (
+    <CustomFieldControls
+      customFields={customFields}
+      filters={fieldFilters}
+      groupFieldId={groupFieldId}
+      onClear={() => setFieldFilters({})}
+      onDirection={setSortDirection}
+      onFilter={(id, value) => setFieldFilters((current) => ({ ...current, [id]: value }))}
+      onGroup={setGroupFieldId}
+      onSort={setSortFieldId}
+      sortDirection={sortDirection}
+      sortFieldId={sortFieldId}
+    />
+  );
+  if (!tasks.length || !filteredTasks.length) {
     return (
       <div className="grid gap-3">
         {canWrite && <QuickAdd onQuickAdd={onQuickAdd} />}
+        {fieldControls}
         <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 text-center dark:border-[#343b47] dark:bg-[#14171c]">
           <div>
-            <p className="font-medium text-slate-800 dark:text-slate-100">{otherDateTaskCount ? 'No tasks scheduled for this date' : 'No tasks match these filters'}</p>
+            <p className="font-medium text-slate-800 dark:text-slate-100">{filteredTasks.length === 0 && tasks.length ? 'No tasks match the selected custom field filters' : otherDateTaskCount ? 'No tasks scheduled for this date' : 'No tasks match these filters'}</p>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
               {otherDateTaskCount
                 ? `${otherDateTaskCount} matching ${otherDateTaskCount === 1 ? 'task is' : 'tasks are'} scheduled on other dates.`
@@ -77,6 +201,7 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
     <div className="grid gap-3">
       {canWrite && <QuickAdd onQuickAdd={onQuickAdd} />}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#242a33] dark:bg-[#14171c]">
+      {fieldControls}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[880px] border-collapse text-left">
           <thead className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:bg-[#181c22] dark:text-slate-400">
@@ -84,10 +209,16 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
               <th aria-sort={sortKey === key ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'} className="px-4 py-3" key={key}>
                 <button className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white" onClick={() => onSort(key)} type="button">{label}{sortKey === key && <span aria-hidden="true">{sortDir === 1 ? '↑' : '↓'}</span>}</button>
               </th>
+            ))}{customFields.map((field) => (
+              <th aria-sort={sortFieldId === field.id ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} className="px-4 py-3" key={field.id}>
+                <button className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white" onClick={() => setSortFieldId((current) => current === field.id ? '' : field.id)} type="button">{field.name}{sortFieldId === field.id && <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'}</span>}</button>
+              </th>
             ))}</tr>
           </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-[#242a33]">
-            {tasks.map((task) => {
+          {taskGroups.map((group) => (
+            <tbody className="divide-y divide-slate-100 dark:divide-[#242a33]" key={group.value || 'all'}>
+            {groupField && <tr className="bg-slate-100 dark:bg-[#202630]"><th className="px-4 py-2 text-left" colSpan={columns.length + customFields.length}>{groupField.name}: {group.value || 'No value'} ({group.tasks.length})</th></tr>}
+            {group.tasks.map((task) => {
               const children = subtasks.filter((subtask) => subtask.parent === task.id);
               const completed = children.filter((subtask) => subtask.done).length;
               const overdue = isOverdue(task);
@@ -108,10 +239,12 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
                     {canWrite ? <select aria-label={`Status for ${task.title}`} className="max-w-32 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-[#343b47] dark:text-slate-200" onChange={(event) => onStatus(task, event.target.value)} value={task.status}>{STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select> : <StatusBadge status={task.status} />}
                   </td>
+                  {customFields.map((field) => <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300" key={field.id}>{task.customFieldValues?.[field.id] === null || task.customFieldValues?.[field.id] === undefined || task.customFieldValues?.[field.id] === '' ? '—' : field.field_type === 'checkbox' ? (task.customFieldValues[field.id] ? 'Checked' : 'Unchecked') : String(task.customFieldValues[field.id])}</td>)}
                 </tr>
               );
             })}
-          </tbody>
+            </tbody>
+          ))}
         </table>
       </div>
       </div>

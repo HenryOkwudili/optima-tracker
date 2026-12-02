@@ -83,6 +83,8 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
         { rows: assignees },
         { rows: labels },
         { rows: watching },
+        { rows: customFields },
+        { rows: customFieldValues },
       ] = await Promise.all([
         pool.query(
           `SELECT d.coll,d.id,d.data,d.created_by,d.project_id,u.display_name AS subtask_assignee_name
@@ -117,10 +119,42 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
            WHERE workspace_id=$1 AND project_id=$2::text AND user_id=$3`,
           [req.workspaceId, req.legacyProjectId, req.user.id],
         ),
+        pool.query(
+          `SELECT id,name,field_type,choices,position
+           FROM project_custom_fields
+           WHERE workspace_id=$1 AND project_id=$2::uuid
+           ORDER BY position,name`,
+          [req.workspaceId, req.legacyProjectId],
+        ),
+        pool.query(
+          `SELECT value.task_id,value.field_id,value.value
+           FROM task_custom_field_values value
+           JOIN docs d
+             ON d.coll=value.task_coll AND d.id=value.task_id
+              AND d.workspace_id=value.workspace_id AND d.project_id=value.task_project_id
+           WHERE value.workspace_id=$1 AND value.project_id=$2::uuid
+             AND d.deleted_at IS NULL`,
+          [req.workspaceId, req.legacyProjectId],
+        ),
       ]);
-      const out = { rev, tasks: [], subtasks: [], workstreams: [], owners: [], assignees: [] };
+      const out = {
+        rev,
+        tasks: [],
+        subtasks: [],
+        workstreams: [],
+        owners: [],
+        assignees: [],
+        customFields: customFields.map((field) => ({
+          id: field.id,
+          name: field.name,
+          field_type: field.field_type,
+          choices: field.choices,
+          position: field.position,
+        })),
+      };
       const assigneesByTask = new Map();
       const labelsByTask = new Map();
+      const customFieldsByTask = new Map();
       for (const assignee of assignees) {
         const values = assigneesByTask.get(assignee.task_id) || [];
         values.push(assignee);
@@ -130,6 +164,11 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
         const values = labelsByTask.get(label.task_id) || [];
         values.push({ id: label.label_id, name: label.name, colour: label.colour });
         labelsByTask.set(label.task_id, values);
+      }
+      for (const fieldValue of customFieldValues) {
+        const values = customFieldsByTask.get(fieldValue.task_id) || {};
+        values[fieldValue.field_id] = fieldValue.value;
+        customFieldsByTask.set(fieldValue.task_id, values);
       }
       for (const row of rows) {
         if (!out[row.coll]) continue;
@@ -143,6 +182,7 @@ module.exports = function registerLegacyRoutes(app, { pool, requireUser, workspa
           assigneeName: taskAssignees[0]?.display_name || '',
           assigneeIds: taskAssignees.map((item) => item.user_id),
           labelIds: taskLabels.map((item) => item.id),
+          customFieldValues: customFieldsByTask.get(row.id) || {},
           labels: taskLabels,
           watching: watching.some((item) => item.task_id === row.id),
         } : row.coll === 'subtasks' ? {

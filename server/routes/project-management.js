@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { write } = require('../db/write');
 const { clean } = require('../domain/validation');
+const { FIELD_TYPES, normalizeChoices } = require('../domain/custom-fields');
 const { validateTaskParent } = require('../domain/task-hierarchy');
 const { recordTaskHistory, taskCreationChanges } = require('../domain/task-history');
 const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
@@ -60,7 +61,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
   };
 
   async function getProjectDetails(projectId) {
-    const [statuses, labels] = await Promise.all([
+    const [statuses, labels, customFields] = await Promise.all([
       pool.query(
         'SELECT id,name,category,colour,position FROM project_statuses WHERE project_id=$1 ORDER BY position,id',
         [projectId],
@@ -69,8 +70,12 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
         'SELECT id,name,colour FROM project_labels WHERE project_id=$1 ORDER BY lower(name),id',
         [projectId],
       ),
+      pool.query(
+        'SELECT id,name,field_type,choices,position FROM project_custom_fields WHERE project_id=$1 ORDER BY position,id',
+        [projectId],
+      ),
     ]);
-    return { statuses: statuses.rows, labels: labels.rows };
+    return { statuses: statuses.rows, labels: labels.rows, customFields: customFields.rows };
   }
 
   app.get(
@@ -706,6 +711,356 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
   );
 
   app.post(
+    `${PROJECT_PATH}/custom-fields`,
+    requireUser,
+    requireWorkspaceRole(...ADMIN_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const fieldType = req.body?.fieldType;
+      if (!validName(name, 80)) return res.status(400).json({ error: 'Enter a custom field name of 1-80 characters.' });
+      if (!FIELD_TYPES.includes(fieldType)) return res.status(400).json({ error: 'Choose a supported custom field type.' });
+      const { choices, error } = normalizeChoices(fieldType, req.body?.choices ?? []);
+      if (error) return res.status(400).json({ error });
+      try {
+        const { result } = await write(pool, async (client) => {
+          const position = await client.query(
+            'SELECT COALESCE(MAX(position)+1,0) AS position FROM project_custom_fields WHERE project_id=$1',
+            [req.project.id],
+          );
+          const inserted = await client.query(
+            `INSERT INTO project_custom_fields
+               (workspace_id,project_id,name,field_type,choices,position,created_by)
+             VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
+             RETURNING id,name,field_type,choices,position`,
+            [req.project.workspace_id, req.project.id, name, fieldType, JSON.stringify(choices), position.rows[0].position, req.user.id],
+          );
+          const field = inserted.rows[0];
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'create_custom_field',
+            targetType: 'custom_field',
+            targetId: field.id,
+            detail: { projectId: req.project.id, name, fieldType },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'project.custom_field_created',
+            aggregateType: 'project',
+            aggregateId: req.project.id,
+            payload: { fieldId: field.id, name, fieldType },
+            destination: 'domain',
+          });
+          return field;
+        });
+        res.status(201).json({ field: result });
+      } catch (error) {
+        return sendDatabaseError(res, error, 'Could not create the custom field.', {
+          project_custom_field_name_unique: 'A custom field with that name already exists.',
+        });
+      }
+    },
+  );
+
+  app.get(
+    `${PROJECT_PATH}/custom-fields`,
+    requireUser,
+    requireWorkspaceRole(...ALL_ROLES),
+    loadProject,
+    async (req, res) => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT id,name,field_type,choices,position FROM project_custom_fields
+           WHERE project_id=$1 AND workspace_id=$2 ORDER BY position,id`,
+          [req.project.id, req.project.workspace_id],
+        );
+        res.json({ fields: rows });
+      } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Could not load project custom fields.' });
+      }
+    },
+  );
+
+  app.get(
+    `${PROJECT_PATH}/field-views`,
+    requireUser,
+    requireWorkspaceRole(...ALL_ROLES),
+    loadProject,
+    async (req, res) => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT id,name,field_filters,owner_id,created_at
+           FROM project_field_views
+           WHERE project_id=$1 AND workspace_id=$2 AND owner_id=$3
+           ORDER BY lower(name),id`,
+          [req.project.id, req.project.workspace_id, req.user.id],
+        );
+        res.json({ views: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          fieldFilters: row.field_filters,
+          ownerId: row.owner_id,
+          createdAt: row.created_at,
+        })) });
+      } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: 'Could not load saved field views.' });
+      }
+    },
+  );
+
+  app.post(
+    `${PROJECT_PATH}/field-views`,
+    requireUser,
+    requireWorkspaceRole(...MEMBER_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const fieldFilters = req.body?.fieldFilters;
+      if (!validName(name, 60)) return res.status(400).json({ error: 'Enter a saved view name of 1-60 characters.' });
+      if (!fieldFilters || typeof fieldFilters !== 'object' || Array.isArray(fieldFilters)) {
+        return res.status(400).json({ error: 'Provide custom field filters for the saved view.' });
+      }
+      const entries = Object.entries(fieldFilters);
+      if (entries.length > 50 || entries.some(([id, value]) => !UUID_PATTERN.test(id)
+        || typeof value !== 'string' || value.length > 2000)) {
+        return res.status(400).json({ error: 'Saved view filters must use valid custom fields and text values.' });
+      }
+      try {
+        const { result } = await write(pool, async (client) => {
+          if (entries.length) {
+            const fields = await client.query(
+              'SELECT id,field_type,choices FROM project_custom_fields WHERE project_id=$1 AND workspace_id=$2 AND id=ANY($3::uuid[])',
+              [req.project.id, req.project.workspace_id, entries.map(([id]) => id)],
+            );
+            if (fields.rowCount !== entries.length) return { status: 400, error: 'Choose filters from this project.' };
+            const fieldById = new Map(fields.rows.map((field) => [field.id, field]));
+            for (const [fieldId, value] of entries) {
+              const field = fieldById.get(fieldId);
+              if (field.field_type === 'choice' && !field.choices.includes(value)) {
+                return { status: 400, error: 'Choose an available option for each choice filter.' };
+              }
+              if (field.field_type === 'checkbox' && !['true', 'false'].includes(value)) {
+                return { status: 400, error: 'Choose true or false for each checkbox filter.' };
+              }
+            }
+          }
+          const inserted = await client.query(
+            `INSERT INTO project_field_views (workspace_id,project_id,owner_id,name,field_filters)
+             VALUES ($1,$2,$3,$4,$5::jsonb)
+             RETURNING id,name,field_filters,owner_id,created_at`,
+            [req.project.workspace_id, req.project.id, req.user.id, name, JSON.stringify(fieldFilters)],
+          );
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'create_field_view',
+            targetType: 'field_view',
+            targetId: inserted.rows[0].id,
+            detail: { projectId: req.project.id, name },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'project.field_view_created',
+            aggregateType: 'project',
+            aggregateId: req.project.id,
+            payload: { viewId: inserted.rows[0].id },
+            destination: 'domain',
+          });
+          return { status: 201, view: inserted.rows[0] };
+        });
+        if (result.status !== 201) return res.status(result.status).json({ error: result.error });
+        res.status(201).json({ view: {
+          id: result.view.id,
+          name: result.view.name,
+          fieldFilters: result.view.field_filters,
+          ownerId: result.view.owner_id,
+          createdAt: result.view.created_at,
+        } });
+      } catch (error) {
+        return sendDatabaseError(res, error, 'Could not save the field view.', {
+          project_field_view_name_unique: 'A saved view with that name already exists.',
+        });
+      }
+    },
+  );
+
+  app.delete(
+    `${PROJECT_PATH}/field-views/:viewId`,
+    requireUser,
+    requireWorkspaceRole(...ALL_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      if (!UUID_PATTERN.test(req.params.viewId)) return res.status(404).json({ error: 'That saved view was not found.' });
+      const { result } = await write(pool, async (client) => {
+        const selected = await client.query(
+          `SELECT id,name,owner_id FROM project_field_views
+           WHERE id=$1 AND project_id=$2 AND workspace_id=$3 FOR UPDATE`,
+          [req.params.viewId, req.project.id, req.project.workspace_id],
+        );
+        if (!selected.rowCount) return { status: 404 };
+        if (selected.rows[0].owner_id !== req.user.id && !ADMIN_ROLES.includes(req.workspaceRole)) {
+          return { status: 403 };
+        }
+        await client.query('DELETE FROM project_field_views WHERE id=$1', [req.params.viewId]);
+        await recordAuditEvent(client, {
+          workspaceId: req.project.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'delete_field_view',
+          targetType: 'field_view',
+          targetId: req.params.viewId,
+          detail: { name: selected.rows[0].name },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: req.project.workspace_id,
+          eventType: 'project.field_view_deleted',
+          aggregateType: 'project',
+          aggregateId: req.project.id,
+          payload: { viewId: req.params.viewId },
+          destination: 'domain',
+        });
+        return { status: 200 };
+      });
+      if (result.status === 404) return res.status(404).json({ error: 'That saved view was not found.' });
+      if (result.status === 403) return res.status(403).json({ error: 'You do not have permission to delete this saved view.' });
+      res.json({ ok: true });
+    },
+  );
+
+  app.patch(
+    `${PROJECT_PATH}/custom-fields/:fieldId`,
+    requireUser,
+    requireWorkspaceRole(...ADMIN_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      if (!UUID_PATTERN.test(req.params.fieldId)) return res.status(404).json({ error: 'That custom field was not found.' });
+      const input = req.body || {};
+      if (input.name === undefined && input.choices === undefined) {
+        return res.status(400).json({ error: 'Change the custom field name or its choices.' });
+      }
+      if (input.name !== undefined && !validName(input.name, 80)) {
+        return res.status(400).json({ error: 'Enter a custom field name of 1-80 characters.' });
+      }
+      try {
+        const { result } = await write(pool, async (client) => {
+          const selected = await client.query(
+            `SELECT id,name,field_type,choices FROM project_custom_fields
+             WHERE id=$1 AND project_id=$2 AND workspace_id=$3 FOR UPDATE`,
+            [req.params.fieldId, req.project.id, req.project.workspace_id],
+          );
+          if (!selected.rowCount) return null;
+          const current = selected.rows[0];
+          if (input.choices !== undefined && current.field_type !== 'choice') {
+            return { status: 400, error: 'Only choice fields can have choices.' };
+          }
+          const choiceResult = input.choices === undefined
+            ? { choices: current.choices, error: null }
+            : normalizeChoices(current.field_type, input.choices);
+          if (choiceResult.error) return { status: 400, error: choiceResult.error };
+          const name = input.name === undefined ? current.name : input.name.trim();
+          const updated = await client.query(
+            `UPDATE project_custom_fields SET name=$1,choices=$2::jsonb,updated_at=now()
+             WHERE id=$3 AND project_id=$4 AND workspace_id=$5
+             RETURNING id,name,field_type,choices,position`,
+            [name, JSON.stringify(choiceResult.choices), req.params.fieldId, req.project.id, req.project.workspace_id],
+          );
+          const removedChoices = current.field_type === 'choice'
+            ? current.choices.filter((choice) => !choiceResult.choices.includes(choice))
+            : [];
+          if (removedChoices.length) {
+            await client.query(
+              `DELETE FROM task_custom_field_values
+               WHERE field_id=$1 AND workspace_id=$2 AND project_id=$3
+                 AND value #>> '{}' = ANY($4::text[])`,
+              [current.id, req.project.workspace_id, req.project.id, removedChoices],
+            );
+            await client.query(
+              `UPDATE project_field_views
+               SET field_filters=field_filters - $1,updated_at=now()
+               WHERE project_id=$2 AND workspace_id=$3
+                 AND field_filters->>$1 = ANY($4::text[])`,
+              [current.id, req.project.id, req.project.workspace_id, removedChoices],
+            );
+          }
+          await recordAuditEvent(client, {
+            workspaceId: req.project.workspace_id,
+            actorId: req.user.id,
+            actorName: req.user.displayName,
+            action: 'update_custom_field',
+            targetType: 'custom_field',
+            targetId: current.id,
+            detail: { name, removedChoices },
+          });
+          await emitDomainEvent(client, {
+            workspaceId: req.project.workspace_id,
+            eventType: 'project.custom_field_updated',
+            aggregateType: 'project',
+            aggregateId: req.project.id,
+            payload: { fieldId: current.id, removedChoices },
+            destination: 'domain',
+          });
+          return { field: updated.rows[0] };
+        });
+        if (!result) return res.status(404).json({ error: 'That custom field was not found.' });
+        if (result.status) return res.status(result.status).json({ error: result.error });
+        res.json(result);
+      } catch (error) {
+        return sendDatabaseError(res, error, 'Could not update the custom field.', {
+          project_custom_field_name_unique: 'A custom field with that name already exists.',
+        });
+      }
+    },
+  );
+
+  app.delete(
+    `${PROJECT_PATH}/custom-fields/:fieldId`,
+    requireUser,
+    requireWorkspaceRole(...ADMIN_ROLES),
+    loadWritableProject,
+    async (req, res) => {
+      if (!UUID_PATTERN.test(req.params.fieldId)) return res.status(404).json({ error: 'That custom field was not found.' });
+      const { result } = await write(pool, async (client) => {
+        await client.query(
+          `UPDATE project_field_views SET field_filters=field_filters - $1,updated_at=now()
+           WHERE project_id=$2 AND workspace_id=$3 AND field_filters ? $1`,
+          [req.params.fieldId, req.project.id, req.project.workspace_id],
+        );
+        const removed = await client.query(
+          `DELETE FROM project_custom_fields WHERE id=$1 AND project_id=$2 AND workspace_id=$3
+           RETURNING id,name`,
+          [req.params.fieldId, req.project.id, req.project.workspace_id],
+        );
+        if (!removed.rowCount) return false;
+        await recordAuditEvent(client, {
+          workspaceId: req.project.workspace_id,
+          actorId: req.user.id,
+          actorName: req.user.displayName,
+          action: 'delete_custom_field',
+          targetType: 'custom_field',
+          targetId: removed.rows[0].id,
+          detail: { name: removed.rows[0].name },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: req.project.workspace_id,
+          eventType: 'project.custom_field_deleted',
+          aggregateType: 'project',
+          aggregateId: req.project.id,
+          payload: { fieldId: removed.rows[0].id },
+          destination: 'domain',
+        });
+        return true;
+      });
+      if (!result) return res.status(404).json({ error: 'That custom field was not found.' });
+      res.json({ ok: true });
+    },
+  );
+
+  app.post(
     `${PROJECT_PATH}/tasks`,
     requireUser,
     requireWorkspaceRole(...MEMBER_ROLES),
@@ -845,6 +1200,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
       const { rows } = await pool.query(
         `SELECT d.id,d.project_number,d.data,d.project_status_id,
                 s.name AS status_name,s.category AS status_category,
+                COALESCE(cf.field_values,'{}'::jsonb) AS custom_field_values,
                 COALESCE(
                   json_agg(json_build_object('id',l.id,'name',l.name,'colour',l.colour))
                     FILTER (WHERE l.id IS NOT NULL),
@@ -852,10 +1208,17 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
                 ) AS labels
          FROM docs d
          LEFT JOIN project_statuses s ON s.id=d.project_status_id
+         LEFT JOIN LATERAL (
+           SELECT jsonb_object_agg(f.id::text,v.value) AS field_values
+           FROM task_custom_field_values v
+           JOIN project_custom_fields f
+             ON f.id=v.field_id AND f.workspace_id=v.workspace_id AND f.project_id=v.project_id
+           WHERE v.task_id=d.id AND v.workspace_id=d.workspace_id AND v.project_id=$1
+         ) cf ON true
          LEFT JOIN project_task_labels tl ON tl.task_id=d.id AND tl.project_id=$1
          LEFT JOIN project_labels l ON l.id=tl.label_id
          WHERE d.coll='tasks' AND d.project_id=$1::text AND d.deleted_at IS NULL
-         GROUP BY d.id,d.project_number,d.data,d.project_status_id,s.name,s.category
+         GROUP BY d.id,d.project_number,d.data,d.project_status_id,s.name,s.category,cf.field_values
          ORDER BY d.project_number`,
         [req.project.id],
       );
@@ -866,6 +1229,7 @@ module.exports = function registerProjectManagementRoutes(app, { pool, requireUs
           statusId: row.project_status_id,
           statusName: row.status_name,
           statusCategory: row.status_category,
+          customFieldValues: row.custom_field_values,
           labels: row.labels,
           ...row.data,
         })),

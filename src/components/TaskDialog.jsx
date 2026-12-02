@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiRequest } from '../api.js';
 import Icon from './Icon.jsx';
 import MarkdownContent from './MarkdownContent.jsx';
+import TaskCustomFieldsPanel from './TaskCustomFieldsPanel.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 import { PRIORITIES, STATUSES, toDateInput } from '../utils.js';
 
@@ -223,6 +224,14 @@ export default function TaskDialog({ task, workstreams, owners, members, labels,
               </div>
             </fieldset>
           </div>
+          {!isNew && (
+            <TaskCustomFieldsPanel
+              canWrite={canWrite}
+              onChanged={onDataChanged}
+              task={task}
+              workspaceId={workspaceId}
+            />
+          )}
           {!isNew && (
             <TaskRelationshipsPanel
               canWrite={canWrite}

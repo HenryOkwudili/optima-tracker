@@ -30,9 +30,9 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 29 named `node:test` cases exist (27 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
-- Browser tests: 29 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows, subtasks/relations and activity feed; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
-- Accessibility: axe-core runs 29 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, task panel/activity feed, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 30 named `node:test` cases exist (28 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
+- Browser tests: 39 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker/project screens, task workflows, subtasks/relations, custom fields and activity feed; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 38 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker, custom-field controls, task panel/activity feed, project task relations and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 
@@ -47,6 +47,10 @@ TSK Must coverage adds validated dates, assignees, estimates and story points, a
 ## REL Must module (2 December 2026)
 
 `FR-REL-01..03` were partially implemented or missing in the TSK baseline: tasks had only legacy free-text subtasks, with no persisted status/assignee roll-up or task relation graph. Migration `008_rel_must_foundations.sql` adds same-workspace task relations; scoped APIs now create/update/delete one-level subtasks and directional relations across projects, with transactional audit/outbox events and recursive blocking-cycle prevention serialized per workspace. The tracker task dialog and project task table expose the workflows with loading, empty, retryable error, and read-only states. Named PostgreSQL and browser tests cover each Must requirement; `BRL-10` and `T-05` are now test-backed. REL Should/Could requirements remain deferred.
+
+## FLD Must module (2 December 2026)
+
+No custom-field schema, server routes, or UI existed in `backup/pre-copilot`. Migration `009_custom_fields_foundations.sql` adds workspace/project-scoped field definitions, typed task values and private field views. The server validates text, number, date, choice and checkbox values, records transactional audit/outbox events, cleans invalid values and saved filters when choices or fields are removed, and returns identical 404s across workspaces. Tracker-list and project-table UIs provide field columns, filter/group/sort controls, task-panel editing/clearing, saved-filter views and loading/empty/error/read-only states. PostgreSQL, Playwright and axe checks cover the FLD gates; FR-FLD-04 remains Partial because value history presentation and Excel export are absent, while FR-FLD-06/07 remain Missing.
 
 ## Legacy workspace backfill
 

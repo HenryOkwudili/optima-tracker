@@ -25,9 +25,17 @@ const taskFixture = {
   },
 };
 
-async function mockTaskApi(page, { role = 'owner', commentsError = false, subtasksErrorOnce = false } = {}) {
+async function mockTaskApi(page, {
+  role = 'owner',
+  commentsError = false,
+  subtasksErrorOnce = false,
+  customFields = [],
+  customFieldsErrorOnce = false,
+  customFieldDelayMs = 0,
+} = {}) {
   const task = structuredClone(taskFixture);
   const tasks = [task];
+  const taskCustomFields = structuredClone(customFields);
   const comments = [];
   const subtasks = [];
   const relations = [];
@@ -42,6 +50,7 @@ async function mockTaskApi(page, { role = 'owner', commentsError = false, subtas
   }];
   let watching = false;
   let subtaskRequests = 0;
+  let customFieldRequests = 0;
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -89,6 +98,16 @@ async function mockTaskApi(page, { role = 'owner', commentsError = false, subtas
       return send(201, { comment });
     }
     if (path === `/api/tasks/${task.id}/history`) return send(200, { history });
+    if (path === `/api/tasks/${task.id}/custom-fields` && method === 'GET') {
+      customFieldRequests += 1;
+      if (customFieldDelayMs) await new Promise((resolve) => setTimeout(resolve, customFieldDelayMs));
+      if (customFieldsErrorOnce && customFieldRequests <= 2) return send(500, { error: 'Could not load custom fields.' });
+      return send(200, { fields: taskCustomFields });
+    }
+    if (path === `/api/tasks/${task.id}/custom-fields/field-1` && method === 'PUT') {
+      taskCustomFields[0].value = request.postDataJSON().value;
+      return send(200, { field: taskCustomFields[0] });
+    }
     if (path === '/api/tasks/activity') {
       return send(200, { activity: [{
         id: 'history-feed-1',
@@ -223,6 +242,27 @@ for (const theme of ['light', 'dark']) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
+
+  test(`custom task fields can be saved without serious axe findings in ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((initialTheme) => localStorage.setItem('cortex-theme', initialTheme), theme);
+    await mockTaskApi(page, {
+      customFields: [{
+        id: 'field-1',
+        name: 'Release stage',
+        type: 'choice',
+        choices: ['Open', 'Closed'],
+        value: 'Open',
+      }],
+    });
+    await page.goto('/?task=task-1');
+    const dialog = page.getByRole('dialog');
+    const fieldPanel = dialog.locator('section[aria-labelledby^="custom-fields-title"]');
+    await expect(fieldPanel.getByLabel('Release stage')).toHaveValue('Open');
+    await fieldPanel.getByLabel('Release stage').selectOption('Closed');
+    await fieldPanel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(fieldPanel.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await axeCheck(page);
+  });
 }
 
 test('viewer can read a task but sees disabled editing and comment permission controls', async ({ page }) => {
@@ -241,6 +281,37 @@ test('viewer can read a task but sees disabled editing and comment permission co
   await axeCheck(page);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('viewer custom task fields are read-only and loading errors can be retried', async ({ page }) => {
+  await mockTaskApi(page, {
+    role: 'viewer',
+    customFields: [{
+      id: 'field-1',
+      name: 'Release stage',
+      type: 'choice',
+      choices: ['Open', 'Closed'],
+      value: 'Open',
+    }],
+    customFieldsErrorOnce: true,
+  });
+  await page.goto('/?task=task-1');
+  const dialog = page.getByRole('dialog');
+  const fieldPanel = dialog.locator('section[aria-labelledby^="custom-fields-title"]');
+  await expect(fieldPanel.getByRole('alert')).toContainText('Could not load custom fields.');
+  await fieldPanel.getByRole('button', { name: 'Retry' }).click();
+  await expect(fieldPanel.getByLabel('Release stage')).toBeDisabled();
+  await expect(fieldPanel.getByText('Your workspace role allows read-only task access.')).toBeVisible();
+  await expect(fieldPanel.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await axeCheck(page);
+});
+
+test('task custom fields show loading and empty states', async ({ page }) => {
+  await mockTaskApi(page, { customFieldDelayMs: 300 });
+  await page.goto('/?task=task-1');
+  const fieldPanel = page.getByRole('dialog').locator('section[aria-labelledby^="custom-fields-title"]');
+  await expect(fieldPanel.getByText('Loading custom fields…')).toBeVisible();
+  await expect(fieldPanel.getByText('No custom fields defined for this project.')).toBeVisible();
 });
 
 test('task panel exposes API errors rather than presenting empty comments as success', async ({ page }) => {

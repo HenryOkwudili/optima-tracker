@@ -71,6 +71,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
   const {
     addOption,
+    customFields,
     deleteTask: removeTask,
     labels,
     members,
@@ -447,7 +448,7 @@ export default function App() {
           )}
           <Overview tasks={visibleTasks} />
           {view === 'list'
-            ? <TaskTable canWrite={canWrite} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
+            ? <TaskTable canWrite={canWrite} customFields={customFields} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
             : <KanbanBoard canWrite={canWrite} onCreate={createTask} onOpen={openTask} onStatus={(taskOrId, status) => {
               const task = typeof taskOrId === 'string' ? tasks.find((item) => item.id === taskOrId) : taskOrId;
               if (task) changeStatus(task, status);

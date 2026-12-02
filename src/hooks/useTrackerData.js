@@ -9,6 +9,7 @@ export default function useTrackerData(workspaceId) {
   const [owners, setOwners] = useState([]);
   const [members, setMembers] = useState([]);
   const [labels, setLabels] = useState([]);
+  const [customFields, setCustomFields] = useState([]);
   const [optionsLoading, setOptionsLoading] = useState(Boolean(workspaceId));
   const [syncStatus, setSyncStatus] = useState('Connecting');
   const [notice, setNotice] = useState('');
@@ -31,6 +32,7 @@ export default function useTrackerData(workspaceId) {
         setSubtasks(result.subtasks.map(({ id, data }) => ({ id, ...data })));
         setWorkstreams(result.workstreams);
         setOwners(result.owners);
+        setCustomFields(Array.isArray(result.customFields) ? result.customFields : []);
       }
     } catch (error) {
       syncFailures.current += 1;
@@ -47,6 +49,7 @@ export default function useTrackerData(workspaceId) {
     setSubtasks([]);
     setWorkstreams([]);
     setOwners([]);
+    setCustomFields([]);
     setSyncStatus('Connecting');
     if (!workspaceId) {
       setOptionsLoading(false);
@@ -179,6 +182,7 @@ export default function useTrackerData(workspaceId) {
     deleteSubtask,
     deleteTask,
     labels,
+    customFields,
     members,
     notice,
     optionsLoading,
