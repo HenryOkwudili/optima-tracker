@@ -45,6 +45,12 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
       response.body = {
         workspaces: [{ id: 'workspace-1', name: 'Close-out', timezone: 'Africa/Lagos', role: 'owner' }],
       };
+    } else if (path === '/api/workspaces/workspace-1/members') {
+      response.body = { members: [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role: 'owner' }] };
+    } else if (path === '/api/workspaces/workspace-1/projects') {
+      response.body = { projects: [{ ...projectFixture(), isLegacyDefault: true }] };
+    } else if (path === '/api/workspaces/workspace-1/projects/project-1') {
+      response.body = { project: projectFixture() };
     } else if (path === '/api/sync') {
       response.body = {
         rev: 1,
@@ -54,6 +60,16 @@ async function mockApi(page, { setupRequired = false, signedIn = true } = {}) {
         owners: ['Alex'],
         assignees: [],
       };
+    } else if (path === `/api/tasks/${taskFixture.id}/comments`) {
+      response.body = { comments: [] };
+    } else if (path === `/api/tasks/${taskFixture.id}/history`) {
+      response.body = { history: [] };
+    } else if (path === '/api/tasks/activity') {
+      response.body = { activity: [] };
+    } else if (path === `/api/tasks/${taskFixture.id}/watch`) {
+      response.body = { watching: Boolean(route.request().postDataJSON()?.watching) };
+    } else if (path === `/api/tasks/${taskFixture.id}/labels`) {
+      response.body = { ok: true };
     }
 
     await route.fulfill({
@@ -380,6 +396,12 @@ test('authenticated task deletion sends JSON and removes the task from the track
       response.body = { user: { id: 'user-1', email: 'alex@example.com', displayName: 'Alex' } };
     } else if (requestPath === '/api/workspaces') {
       response.body = { workspaces: [{ id: 'workspace-1', name: 'Close-out', timezone: 'Africa/Lagos', role: 'owner' }] };
+    } else if (requestPath === '/api/workspaces/workspace-1/members') {
+      response.body = { members: [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role: 'owner' }] };
+    } else if (requestPath === '/api/workspaces/workspace-1/projects') {
+      response.body = { projects: [{ ...projectFixture(), isLegacyDefault: true }] };
+    } else if (requestPath === '/api/workspaces/workspace-1/projects/project-1') {
+      response.body = { project: projectFixture() };
     } else if (requestPath === '/api/sync') {
       response.body = {
         rev: tasks.length ? 1 : 2,
@@ -389,6 +411,10 @@ test('authenticated task deletion sends JSON and removes the task from the track
         owners: ['Alex'],
         assignees: [],
       };
+    } else if (requestPath === `/api/tasks/${taskFixture.id}/comments`) {
+      response.body = { comments: [] };
+    } else if (requestPath === `/api/tasks/${taskFixture.id}/history`) {
+      response.body = { history: [] };
     } else if (requestPath === `/api/tasks/${taskFixture.id}` && request.method() === 'DELETE') {
       deleteContentType = request.headers()['content-type'];
       tasks = [];

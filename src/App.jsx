@@ -11,6 +11,7 @@ import Sidebar from './components/Sidebar.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
 import AuthGate from './components/AuthGate.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
 import useTrackerData from './hooks/useTrackerData.js';
 import { isFinished, isOverdue, toDateInput } from './utils.js';
 
@@ -62,6 +63,7 @@ export default function App() {
   const [selectedTask, setSelectedTask] = useState(null);
   const [saving, setSaving] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionKind, setManageOptionKind] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -72,12 +74,16 @@ export default function App() {
     addSubtask: addSubtaskData,
     deleteSubtask: deleteSubtaskData,
     deleteTask: removeTask,
+    labels,
+    members,
     notice,
+    optionsLoading,
     owners,
     refresh,
     removeOption: removeOptionData,
     saveTask: saveTaskData,
     setNotice,
+    setWatching,
     subtasks,
     syncStatus,
     tasks,
@@ -132,7 +138,7 @@ export default function App() {
     } catch { /* storage is optional */ }
   }, [date, view, collapsed]);
 
-  const canWrite = true;
+  const canWrite = ['member', 'admin', 'owner'].includes(authWorkspace?.role);
   const overdue = useMemo(() => tasks.filter((task) => isOverdue(task)), [tasks]);
   const matchingTasks = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -145,7 +151,7 @@ export default function App() {
       return true;
     }).sort((a, b) => {
       if (sortKey !== 'default') {
-        const priority = { high: 0, med: 1, low: 2 };
+        const priority = { urgent: 0, high: 1, med: 2, low: 3, none: 4 };
         const status = { doing: 0, todo: 1, done: 2, merged: 3, closed: 4 };
         let comparison = 0;
         if (sortKey === 'n') comparison = (a.n || 0) - (b.n || 0);
@@ -156,7 +162,7 @@ export default function App() {
         return (comparison || (a.n || 0) - (b.n || 0)) * sortDir;
       }
       const unfinished = Number(isFinished(a.status)) - Number(isFinished(b.status));
-      const priority = { high: 0, med: 1, low: 2 };
+      const priority = { urgent: 0, high: 1, med: 2, low: 3, none: 4 };
       return unfinished || (priority[a.priority] ?? 1) - (priority[b.priority] ?? 1) || (a.n || 0) - (b.n || 0);
     });
   }, [tasks, workstream, owner, statusFilter, search, sortKey, sortDir]);
@@ -171,7 +177,7 @@ export default function App() {
     setSaving(true);
     try {
       await saveTaskData(selectedTask, values);
-      setSelectedTask(null);
+      closeTask();
       setNotice('');
     } finally {
       setSaving(false);
@@ -240,8 +246,50 @@ export default function App() {
       status,
       ws: workstream === 'all' ? '' : workstream,
       owner: owner === 'all' || owner === '__none' ? '' : owner,
+      day: date,
     });
-  }, [owner, workstream]);
+  }, [date, owner, workstream]);
+
+  function openTask(task) {
+    setSelectedTask(task);
+    if (task?.id) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('task', task.id);
+      window.history.pushState({ taskId: task.id }, '', url);
+    }
+  }
+
+  function closeTask() {
+    setSelectedTask(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('task');
+    window.history.pushState({}, '', url);
+  }
+
+  async function quickAddTask(title) {
+    const now = Date.now();
+    await saveTaskData(null, {
+      title,
+      ws: workstream === 'all' ? '' : workstream,
+      owner: owner === 'all' || owner === '__none' ? '' : owner,
+      watcher: '',
+      priority: 'med',
+      status: 'todo',
+      day: date,
+      due: '',
+      note: '',
+      createdAt: now,
+      doneAt: null,
+      labelIds: [],
+    });
+  }
+
+  useEffect(() => {
+    const taskId = new URLSearchParams(window.location.search).get('task');
+    if (!taskId) return;
+    const task = tasks.find((item) => item.id === taskId);
+    if (task) setSelectedTask(task);
+  }, [tasks]);
 
   function sortTasks(key) {
     if (sortKey === key) setSortDir((direction) => direction * -1);
@@ -294,7 +342,13 @@ export default function App() {
 
   useEffect(() => {
     function onKeyDown(event) {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
       if (event.key.toLowerCase() === 'n' && canWrite) {
         event.preventDefault();
@@ -310,6 +364,15 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canWrite, createTask]);
+
+  useEffect(() => {
+    function onPopState() {
+      const taskId = new URLSearchParams(window.location.search).get('task');
+      setSelectedTask(taskId ? tasks.find((task) => task.id === taskId) || null : null);
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [tasks]);
 
   const renderSidebar = (isCollapsed, onCollapse) => (
     <Sidebar
@@ -415,8 +478,8 @@ export default function App() {
           )}
           <Overview tasks={visibleTasks} />
           {view === 'list'
-            ? <TaskTable canWrite={canWrite} onCreate={() => createTask()} onOpen={setSelectedTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
-            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onOpen={setSelectedTask} onStatus={(taskOrId, status) => {
+            ? <TaskTable canWrite={canWrite} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
+            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onOpen={openTask} onStatus={(taskOrId, status) => {
               const task = typeof taskOrId === 'string' ? tasks.find((item) => item.id === taskOrId) : taskOrId;
               if (task) changeStatus(task, status);
             }} subtasks={subtasks} tasks={visibleTasks} />}
@@ -429,22 +492,31 @@ export default function App() {
         </>}
       </main>
       {page === 'tracker' && <>
-      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { setSelectedTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} /></div>}
+      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} labels={labels} members={members} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { openTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} workspaceId={authWorkspace.id} /></div>}
       {selectedTask && <TaskDialog
         canWrite={canWrite}
         defaultDay={allDays ? toDateInput() : date}
+        labels={labels}
+        members={members}
         onAddSubtask={addSubtask}
-        onClose={() => setSelectedTask(null)}
+        onClose={closeTask}
         onDelete={deleteTask}
         onDeleteSubtask={deleteSubtask}
+        onToggleWatch={(watching) => setWatching(selectedTask.id, watching)}
+        optionsLoading={optionsLoading}
         onSave={saveTask}
         onUpdateSubtask={updateSubtask}
         owners={owners}
         saving={saving}
+        workspaceId={authWorkspace.id}
         subtasks={subtasks.filter((subtask) => subtask.parent === selectedTask.id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))}
         task={selectedTask}
         workstreams={workstreams}
       />}
+      {commandOpen && <CommandPalette onClose={() => setCommandOpen(false)} onCreateTask={() => {
+        setCommandOpen(false);
+        createTask();
+      }} />}
       {manageOptionsOpen && <ManageOptionsDialog
         initialAddKind={manageOptionKind}
         onAdd={addOption}

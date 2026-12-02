@@ -7,6 +7,9 @@ export default function useTrackerData(workspaceId) {
   const [subtasks, setSubtasks] = useState([]);
   const [workstreams, setWorkstreams] = useState([]);
   const [owners, setOwners] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [labels, setLabels] = useState([]);
+  const [optionsLoading, setOptionsLoading] = useState(Boolean(workspaceId));
   const [syncStatus, setSyncStatus] = useState('Connecting');
   const [notice, setNotice] = useState('');
   const revision = useRef(null);
@@ -45,6 +48,42 @@ export default function useTrackerData(workspaceId) {
     setWorkstreams([]);
     setOwners([]);
     setSyncStatus('Connecting');
+    if (!workspaceId) {
+      setOptionsLoading(false);
+      setMembers([]);
+      setLabels([]);
+      return undefined;
+    }
+
+    let active = true;
+    setOptionsLoading(true);
+    async function loadOptions() {
+      try {
+        const [memberResult, projectResult] = await Promise.all([
+          apiRequest(`/api/workspaces/${workspaceId}/members`),
+          apiRequest(`/api/workspaces/${workspaceId}/projects`),
+        ]);
+        if (!Array.isArray(memberResult.members) || !Array.isArray(projectResult.projects)) {
+          throw new Error('Workspace task options could not be loaded.');
+        }
+        const defaultProject = projectResult.projects.find((project) => project.isLegacyDefault);
+        if (!defaultProject) throw new Error('The workspace task project is unavailable.');
+        const detail = await apiRequest(`/api/workspaces/${workspaceId}/projects/${defaultProject.id}`);
+        if (active) {
+          setMembers(memberResult.members);
+          setLabels(detail.project.labels);
+        }
+      } catch (error) {
+        if (active) {
+          setMembers([]);
+          setLabels([]);
+          setNotice(error.message);
+        }
+      } finally {
+        if (active) setOptionsLoading(false);
+      }
+    }
+    loadOptions();
     refresh();
     const timer = window.setInterval(() => {
       if (!document.hidden) refresh();
@@ -54,19 +93,34 @@ export default function useTrackerData(workspaceId) {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      active = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refresh]);
+  }, [refresh, workspaceId]);
 
   async function saveTask(task, values) {
+    const { labelIds = [], ...taskValues } = values;
+    let taskId = task?.id;
     if (task?.id) {
-      const changes = { ...values, updatedAt: Date.now() };
-      if (values.status !== task.status) changes.doneAt = isFinished(values.status) ? (task.doneAt || Date.now()) : null;
+      const changes = { ...taskValues, updatedAt: Date.now() };
+      if (taskValues.status !== task.status) changes.doneAt = isFinished(taskValues.status) ? (task.doneAt || Date.now()) : null;
       await collectionApi('tasks', workspaceId).update(task.id, changes);
     } else {
       const now = Date.now();
-      await collectionApi('tasks', workspaceId).create({ ...values, createdAt: now, doneAt: isFinished(values.status) ? now : null });
+      const created = await collectionApi('tasks', workspaceId).create({ ...taskValues, createdAt: now, doneAt: isFinished(taskValues.status) ? now : null });
+      taskId = created.id;
+    }
+    if (Array.isArray(labelIds)) {
+      const previousLabelIds = task?.labelIds || [];
+      const labelsChanged = [...labelIds].sort().join(',') !== [...previousLabelIds].sort().join(',');
+      if (labelsChanged) {
+        await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/labels`, {
+          method: 'PUT',
+          body: { labelIds },
+          workspaceId,
+        });
+      }
     }
     await refresh();
   }
@@ -110,17 +164,30 @@ export default function useTrackerData(workspaceId) {
     await refresh();
   }
 
+  async function setWatching(taskId, watching) {
+    await apiRequest(`/api/tasks/${encodeURIComponent(taskId)}/watch`, {
+      method: 'PUT',
+      body: { watching },
+      workspaceId,
+    });
+    await refresh();
+  }
+
   return {
     addOption,
     addSubtask,
     deleteSubtask,
     deleteTask,
+    labels,
+    members,
     notice,
+    optionsLoading,
     owners,
     refresh,
     removeOption,
     saveTask,
     setNotice,
+    setWatching,
     subtasks,
     syncStatus,
     tasks,

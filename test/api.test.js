@@ -92,6 +92,7 @@ test.before(async () => {
   await pool.query(`
     DROP TABLE IF EXISTS
       audit_log, jobs, domain_outbox, domain_events, notification_preferences,
+      task_watchers, task_comments, task_history, task_assignees,
       project_task_labels, project_labels, project_statuses, projects,
       invitations, password_resets, sessions, workspace_members, workspaces,
       users, schema_migrations, docs, meta, audit, app_settings
@@ -284,12 +285,18 @@ test('capacity: 100 tasks and 300 subtasks load in one sync', async () => {
 test('validation rejects bad input', async () => {
   const bad = async (data) => (await api('POST', '/api/tasks', { body: { data } })).status;
   assert.equal(await bad(task({ status: 'blocked' })), 400);
-  assert.equal(await bad(task({ priority: 'urgent' })), 400);
+  assert.equal(await bad(task({ priority: 'critical' })), 400);
   assert.equal(await bad(task({ day: '5 Nov' })), 400);
   assert.equal(await bad(task({ due: '9am' })), 400);
+  assert.equal(await bad(task({ due: '12:00', day: '' })), 400);
+  assert.equal(await bad(task({ startDate: '2026-11-06', day: '2026-11-05' })), 400);
+  assert.equal(await bad(task({ estimateMinutes: -1 })), 400);
+  assert.equal(await bad(task({ storyPoints: -0.5 })), 400);
   assert.equal(await bad(task({ title: '   ' })), 400);
   assert.equal(await bad({ ...task(), extra: 1 }), 400);
   assert.equal(await bad({ title: 'x' }), 400);
+  assert.equal((await api('POST', '/api/tasks', { body: { data: task({ priority: 'urgent' }) } })).status, 201);
+  assert.equal((await api('POST', '/api/tasks', { body: { data: task({ priority: 'none' }) } })).status, 201);
   assert.equal((await api('POST', '/api/other', { body: { data: {} } })).status, 404);
   assert.equal((await api('POST', '/api/subtasks', { body: { data: { parent: 'x' } } })).status, 400);
 });
@@ -1170,6 +1177,8 @@ test('workspace B receives the same 404 for workspace A data across every implem
     headers: headersB,
   });
   assert.equal(bTask.status, 201);
+  const activityB = await api('GET', '/api/tasks/activity', { headers: headersB });
+  assert.ok(activityB.json.activity.every((entry) => entry.task_id !== taskA.json.id));
   for (const parentId of [taskA.json.id, 'unknown-parent']) {
     const parentResponse = await api('PATCH', `/api/tasks/${bTask.json.id}`, {
       body: { data: { parentTaskId: parentId } },
@@ -1275,4 +1284,162 @@ test('workspace B receives the same 404 for workspace A data across every implem
   assert.deepEqual(projectTaskParent.json, projectTaskUnknownParent.json);
 
   await api('DELETE', `${projectPathA}/labels/${labelA.json.label.id}`, { body: {}, headers: headersA });
+});
+
+test('task fields validate dates and assignees and retain history, labels, comments, and watch state', async () => {
+  const member = await addWorkspaceRole(legacyWorkspaceId, 'member', 'task-fields');
+  const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
+  const label = await pool.query(
+    `INSERT INTO project_labels (project_id,name,colour,created_by)
+     VALUES ($1,'Task QA','#86BC25',$2) RETURNING id`,
+    [legacyProjectId, owner.id],
+  );
+  const fields = task({
+    title: 'Task fields QA',
+    priority: 'urgent',
+    startDate: '2026-11-01',
+    day: '2026-11-05',
+    due: '15:30',
+    note: '# Task details\n\n- [ ] Verify the checklist\n\n<script>alert(1)</script>',
+    assigneeId: member.id,
+    estimateMinutes: 90,
+    storyPoints: 3.5,
+  });
+  const created = await api('POST', '/api/tasks', { body: { data: fields } });
+  assert.equal(created.status, 201);
+  const updated = await api('PATCH', `/api/tasks/${created.json.id}`, {
+    body: { data: { title: 'Updated task fields QA' } },
+  });
+  assert.equal(updated.status, 200);
+
+  const synced = await api('GET', '/api/sync');
+  const savedTask = synced.json.tasks.find((item) => item.id === created.json.id).data;
+  assert.equal(savedTask.title, 'Updated task fields QA');
+  assert.equal(savedTask.priority, 'urgent');
+  assert.equal(savedTask.reporterName, 'Owner');
+  assert.equal(savedTask.assigneeId, member.id);
+  assert.deepEqual(savedTask.assigneeIds, [member.id]);
+  assert.equal(savedTask.startDate, '2026-11-01');
+  assert.equal(savedTask.estimateMinutes, 90);
+  assert.equal(savedTask.storyPoints, 3.5);
+
+  const labels = await api('PUT', `/api/tasks/${created.json.id}/labels`, {
+    body: { labelIds: [label.rows[0].id] },
+  });
+  assert.equal(labels.status, 200);
+  const watched = await api('PUT', `/api/tasks/${created.json.id}/watch`, {
+    body: { watching: true },
+  });
+  assert.equal(watched.status, 200);
+  const updatedSync = await api('GET', '/api/sync');
+  const updatedTask = updatedSync.json.tasks.find((item) => item.id === created.json.id).data;
+  assert.deepEqual(updatedTask.labelIds, [label.rows[0].id]);
+  assert.equal(updatedTask.watching, true);
+  const comment = await api('POST', `/api/tasks/${created.json.id}/comments`, {
+    body: { body: '## Checklist\n\n- [x] Add an update' },
+  });
+  assert.equal(comment.status, 201);
+  const comments = await api('GET', `/api/tasks/${created.json.id}/comments`);
+  assert.equal(comments.status, 200);
+  assert.equal(comments.json.comments[0].body, '## Checklist\n\n- [x] Add an update');
+  const history = await api('GET', `/api/tasks/${created.json.id}/history`);
+  assert.equal(history.status, 200);
+  assert.ok(history.json.history.some((entry) => entry.action === 'created'));
+  assert.ok(history.json.history.some((entry) => (
+    entry.action === 'updated'
+    && entry.field === 'title'
+    && entry.before_value === 'Task fields QA'
+    && entry.after_value === 'Updated task fields QA'
+  )));
+  assert.ok(history.json.history.some((entry) => entry.action === 'commented'));
+  const activity = await api('GET', '/api/tasks/activity');
+  assert.equal(activity.status, 200);
+  assert.ok(activity.json.activity.some((entry) => entry.task_id === created.json.id));
+
+  for (const invalidData of [
+    { ...fields, startDate: '2026-11-06' },
+    { ...fields, day: '', due: '15:30' },
+    { ...fields, assigneeId: crypto.randomUUID() },
+    { ...fields, estimateMinutes: -1 },
+    { ...fields, priority: 'critical' },
+  ]) {
+    const invalid = await api('POST', '/api/tasks', { body: { data: invalidData } });
+    assert.equal(invalid.status, 400, JSON.stringify(invalid.json));
+  }
+});
+
+test('task comments and deletion enforce roles and workspace-scoped 404s', async () => {
+  const member = await addWorkspaceRole(legacyWorkspaceId, 'member', 'task-permissions');
+  const viewer = await addWorkspaceRole(legacyWorkspaceId, 'viewer', 'task-permissions');
+  const admin = await addWorkspaceRole(legacyWorkspaceId, 'admin', 'task-permissions');
+  const created = await api('POST', '/api/tasks', { body: { data: task({ title: 'Owner task' }) } });
+  assert.equal(created.status, 201);
+  const comment = await api('POST', `/api/tasks/${created.json.id}/comments`, {
+    body: { body: 'Owner comment' },
+  });
+  assert.equal(comment.status, 201);
+
+  const viewerHeaders = { Cookie: viewer.cookie };
+  assert.equal((await api('PATCH', `/api/tasks/${created.json.id}`, {
+    body: { data: { title: 'Viewer edit' } },
+    headers: viewerHeaders,
+  })).status, 403);
+  assert.equal((await api('POST', `/api/tasks/${created.json.id}/comments`, {
+    body: { body: 'Viewer comment' },
+    headers: viewerHeaders,
+  })).status, 403);
+  assert.equal((await api('PATCH', `/api/comments/${comment.json.comment.id}`, {
+    body: { body: 'Member edit' },
+    headers: { Cookie: member.cookie },
+  })).status, 403);
+  assert.equal((await api('DELETE', `/api/tasks/${created.json.id}`, {
+    headers: { Cookie: member.cookie },
+  })).status, 403);
+
+  const otherWorkspace = await api('POST', '/api/workspaces', {
+    body: { name: 'Task isolation workspace' },
+    headers: { Cookie: ownerCookie, Origin: new URL(base).origin },
+  });
+  assert.equal(otherWorkspace.status, 201);
+  const scopedHeaders = { 'X-Workspace-Id': otherWorkspace.json.workspace.id };
+  for (const [method, path, body] of [
+    ['GET', `/api/tasks/${created.json.id}/comments`],
+    ['GET', `/api/tasks/${created.json.id}/history`],
+    ['PUT', `/api/tasks/${created.json.id}/watch`, { watching: true }],
+    ['PUT', `/api/tasks/${created.json.id}/labels`, { labelIds: [] }],
+    ['POST', `/api/tasks/${created.json.id}/comments`, { body: 'Out of scope' }],
+  ]) {
+    const foreign = await api(method, path, { body, headers: scopedHeaders });
+    const missing = await api(method, path.replace(created.json.id, 'missing-task'), { body, headers: scopedHeaders });
+    assert.equal(foreign.status, 404);
+    assert.deepEqual(foreign.json, missing.json);
+  }
+  for (const method of ['PATCH', 'DELETE']) {
+    const foreignComment = await api(method, `/api/comments/${comment.json.comment.id}`, {
+      body: { body: 'Out of scope' },
+      headers: scopedHeaders,
+    });
+    const missingComment = await api(method, '/api/comments/missing-comment', {
+      body: { body: 'Out of scope' },
+      headers: scopedHeaders,
+    });
+    assert.equal(foreignComment.status, 404);
+    assert.deepEqual(foreignComment.json, missingComment.json);
+  }
+
+  const adminDelete = await api('DELETE', `/api/tasks/${created.json.id}`, {
+    headers: { Cookie: admin.cookie },
+  });
+  assert.equal(adminDelete.status, 200);
+  assert.equal((await api('GET', `/api/tasks/${created.json.id}/comments`)).status, 404);
+
+  const memberTask = await api('POST', '/api/tasks', {
+    body: { data: task({ title: 'Member-created task' }) },
+    headers: { Cookie: member.cookie },
+  });
+  assert.equal(memberTask.status, 201);
+  const ownDelete = await api('DELETE', `/api/tasks/${memberTask.json.id}`, {
+    headers: { Cookie: member.cookie },
+  });
+  assert.equal(ownDelete.status, 200);
 });

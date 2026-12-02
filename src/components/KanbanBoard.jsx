@@ -20,7 +20,7 @@ const dropStyles = {
   todo: 'border-slate-300', doing: 'border-blue-300 dark:border-blue-800', done: 'border-lime-300 dark:border-lime-800',
   merged: 'border-violet-300 dark:border-violet-800', closed: 'border-teal-300 dark:border-teal-800',
 };
-const priorityLabel = { high: 'High', med: 'Medium', low: 'Low' };
+const priorityLabel = { urgent: 'Urgent', high: 'High', med: 'Medium', low: 'Low', none: 'None' };
 
 export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatus, onCreate }) {
   const [dragging, setDragging] = useState(null);
@@ -63,7 +63,7 @@ export default function KanbanBoard({ tasks, subtasks, canWrite, onOpen, onStatu
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs text-slate-600 dark:text-slate-400">{taskNumber(task)}</span>
-                      <span className={`ml-auto text-xs font-medium ${task.priority === 'high' ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{priorityLabel[task.priority] || task.priority}</span>
+                      <span className={`ml-auto text-xs font-medium ${['urgent', 'high'].includes(task.priority) ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{priorityLabel[task.priority] || task.priority}</span>
                     </div>
                     <p className="mt-2 text-[17px] font-medium leading-snug text-slate-900 dark:text-slate-100">{task.title}</p>
                     {task.note && <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{task.note}</p>}

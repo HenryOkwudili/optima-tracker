@@ -22,7 +22,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-AUT-14 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-AUT-15 | Partial | Partial | Server rejects some weak patterns and setup UI suggests a password; breach/reuse/policy controls and full password-field coverage are absent. | validatePassword; AuthGate.jsx |
 | FR-WSP-01 | Built | Partial | Workspace switching, creation gates, and isolation for implemented task, subtask, assignee, option, project, status and label routes exist. Invitations and several collaboration/file resource types remain absent, so full workspace isolation is not yet demonstrated for the whole BRD. | `006_workspace_project_scope.sql`; scoped queries in `server/routes/legacy.js`, `server/routes/tasks.js` and project routes; `workspace migration assigns unscoped legacy tasks and placeholders to the default project`; `workspace B receives the same 404 for workspace A data across every implemented route` |
-| FR-WSP-02 | Built | Divergent | Role middleware protects selected workspace routes only; task APIs do not enforce role matrix. | requireWorkspaceRole; generic /api/:coll routes |
+| FR-WSP-02 | Built | Partial | Owner/Admin/Member/Viewer gates now protect workspace, project and task operations; the complete section 4.2 permission matrix is not yet verified. | `workspace APIs enforce implemented role access and emit transactional audit/outbox events`; `task comments and deletion enforce roles and workspace-scoped 404s` |
 | FR-WSP-03 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-04 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-WSP-05 | Built | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
@@ -42,15 +42,15 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | FR-PRJ-07 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-08 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-PRJ-09 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
-| FR-TSK-01 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-02 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-03 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-04 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-05 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-01 | Built | Done | Dialog, list quick-add, N shortcut, command palette, and status-aware board creation use the current date/status; quick-add errors retain the input and surface the server message. | `list quick-add persists the current task date and N and board buttons select their status`; `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
+| FR-TSK-02 | Built | Done | Task panel edits title, description, status, priority, assignee, labels, start/due date and time, estimate and story points; reporter is set to the authenticated creator and read-only. | `task fields validate dates and assignees and retain history, labels, comments, and watch state`; task-panel browser tests |
+| FR-TSK-03 | Built | Done | Server validates start/due ordering, due-time dependency, estimate/points and workspace membership for assignees; errors are returned explicitly. | `task fields validate dates and assignees and retain history, labels, comments, and watch state` |
+| FR-TSK-04 | Built | Done | Shareable `?task=` URL opens the panel; Escape closes it; controls copy the link, toggle watching, save and delete. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme; `task comments and deletion enforce roles and workspace-scoped 404s` |
+| FR-TSK-05 | Built | Done | Safe Markdown renders headings, lists, code, quotes, checklists and only http/https/mailto links; HTML is escaped and unsafe links are rendered as text. Checklist toggles in place. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
 | FR-TSK-06 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-07 | Built | Divergent | Any caller accepted by the legacy endpoint can soft-delete any task; author/Admin checks are absent. | DELETE /api/:coll/:id |
+| FR-TSK-07 | Built | Partial | Members may delete their own tasks and Admins any task; subtasks are soft-deleted with the parent. Comments become inaccessible through the task and files are not implemented. | `task comments and deletion enforce roles and workspace-scoped 404s`; task delete routes |
 | FR-TSK-08 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
-| FR-TSK-09 | Built | Partial | Legacy implementation exists but does not meet the full BRD acceptance criterion; no named complete acceptance test. | src/ and server/routes/legacy.js close-out behavior |
+| FR-TSK-09 | Built | Done | Append-only task history captures actor and field before/after values; the task panel and workspace-scoped recent-activity feed resolve assignee/label names for display. | `task fields validate dates and assignees and retain history, labels, comments, and watch state`; `recent activity feed displays task field history using member names`; task-panel browser tests |
 | FR-TSK-10 | Planned | Partial | Assignees must be workspace members and the endpoint verifies the task belongs to that workspace; assignment UI, notifications, and My Tasks/workload views remain absent. | migration 003/006; `first-account setup creates owner and workspace with a secure session`; `workspace B receives the same 404 for workspace A data across every implemented route` |
 | FR-TSK-11 | Planned | Missing | No implementation for this capability was found in the repository. | No route/component/schema or named test identified |
 | FR-TSK-12 | Planned | Partial | Parent-task validation rejects cross-project parents, cycles, and depth beyond five; descendant progress, estimate/story-point roll-ups remain absent. | `task hierarchy rejects self-parent, cycles and levels deeper than five`; `workspace B receives the same 404 for workspace A data across every implemented route` |
@@ -195,16 +195,16 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | BRL-11 | Missing | No sprint model. | No named rule-complete acceptance test |
 | BRL-12 | Partial | Project archive/restore and read-only writes are implemented; broader archived-entity behavior remains incomplete. | `projects archive read-only, restore, enforce cross-workspace 404, and require a typed delete name` |
 | BRL-13 | Partial | Last-owner checks and typed workspace-delete name exist; transactional concurrency/test coverage incomplete. | No named rule-complete acceptance test |
-| BRL-14 | Divergent | Generic delete is not creator/Admin-gated; task soft-delete excludes comments/files/relations. | No named rule-complete acceptance test |
+| BRL-14 | Partial | Member-created-task and Admin deletion rules are enforced; comments are hidden with their task and comment author/Admin rules exist. File and relation deletion/restoration remain unavailable. | `task comments and deletion enforce roles and workspace-scoped 404s` |
 | BRL-15 | Missing | No attachment system. | No named rule-complete acceptance test |
-| BRL-16 | Missing | No safe Markdown renderer. | No named rule-complete acceptance test |
+| BRL-16 | Done | Markdown is rendered without interpreting HTML; http/https/mailto links stay active and unsafe schemes render as text. | `task panel markdown, comments, and controls work without serious axe findings in light theme`; same browser test in dark theme |
 | BRL-17 | Partial | Cookie origin guard exists; bearer token authentication is not implemented. | No named rule-complete acceptance test |
-| BRL-18 | Divergent | Legacy task IDs are globally addressable; unknown/forbidden 404 behavior is not enforced by workspace. | No named rule-complete acceptance test |
+| BRL-18 | Partial | Implemented task, comment, project, status and label routes return workspace-scoped 404s; non-implemented resource families have no route-level tests yet. | `workspace B receives the same 404 for workspace A data across every implemented route`; `task comments and deletion enforce roles and workspace-scoped 404s` |
 | BRL-19 | Missing | No field-level optimistic conflict checks. | No named rule-complete acceptance test |
 | BRL-20 | Missing | No recurrence engine. | No named rule-complete acceptance test |
 | BRL-21 | Missing | No all-or-nothing bulk API. | No named rule-complete acceptance test |
 | BRL-22 | Missing | No cursor pagination. | No named rule-complete acceptance test |
-| BRL-23 | Divergent | Workspace membership middleware does not guard generic task/sync endpoints. | No named rule-complete acceptance test |
+| BRL-23 | Partial | All implemented task/sync and project routes require workspace membership; unimplemented invitation, file, relation and saved-view routes remain outside coverage. | `tracker data and writes require sign-in and a workspace`; `workspace B receives the same 404 for workspace A data across every implemented route`; `task comments and deletion enforce roles and workspace-scoped 404s` |
 | BRL-24 | Partial | Workspace soft-delete and owner restore exist; purge scheduling and deadlines do not. | No named rule-complete acceptance test |
 | BRL-25 | Missing | Most BRL planned limits are not implemented. | No named rule-complete acceptance test |
 | BRL-26 | Missing | No policy model that can tighten defaults. | No named rule-complete acceptance test |
@@ -216,9 +216,9 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | NFR-PERF | Partial | A 20,000-task `/api/sync` benchmark now runs and measured 170.44 ms once; browser render time and the BRD usability target are unverified. | `scripts/benchmark-tasks.js`; one local run |
 | NFR-SCALE | Missing | No load test or shared distributed rate/session store. | No qualifying named acceptance test |
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
-| NFR-SEC | Divergent | Security headers/password hashing exist, but app task API remains globally writable after auth; no ASVS review. | No qualifying named acceptance test |
+| NFR-SEC | Partial | Workspace-scoped membership, role gates, task deletion permissions, secure Markdown and cross-workspace 404s are tested; a complete ASVS review is not complete. | `workspace B receives the same 404 for workspace A data across every implemented route`; task permissions and Markdown browser tests |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, auth-error, list, task dialog, board, notifications, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` (20 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, auth-error, list, task dialog, board, notifications, activity feed, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` and `test/browser/tasks.spec.js` (25 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |
@@ -254,13 +254,13 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 
 | Status | Count |
 |---|---:|
-| Done | 6 |
+| Done | 13 |
 | Partial | 62 |
-| Missing | 154 |
-| Divergent | 6 |
+| Missing | 153 |
+| Divergent | 0 |
 | **Total rows** | **228** |
 
-The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **6**. BRD statuses are retained per row but not treated as evidence.
+The BRD claims 75 built requirements (44%). Actual fully complete and named-test-backed requirements: **13**. BRD statuses are retained per row but not treated as evidence.
 
 ## Extra / undocumented behavior (preserve)
 

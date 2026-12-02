@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatDate, isOverdue, STATUSES, taskNumber } from '../utils.js';
 
 function StatusBadge({ status }) {
@@ -19,27 +20,63 @@ const columns = [
   ['due', 'Due'], ['priority', 'Priority'], ['status', 'Status'],
 ];
 
-export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus, onCreate, onShowAllDates, otherDateTaskCount = 0, sortKey, sortDir, onSort }) {
+function QuickAdd({ onQuickAdd }) {
+  const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(event) {
+    event.preventDefault();
+    const value = title.trim();
+    if (!value || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onQuickAdd(value);
+      setTitle('');
+    } catch (submitError) {
+      setError(submitError.message || 'Could not add this task.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-[#242a33] dark:bg-[#14171c]" onSubmit={submit}>
+      <label className="sr-only" htmlFor="task-quick-add">Quick add a task</label>
+      <input className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-transparent px-3 text-sm text-slate-900 placeholder:text-slate-400 dark:border-[#343b47] dark:text-slate-100" id="task-quick-add" maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="Quick add a task…" value={title} />
+      <button className="rounded-lg bg-[#86bc25] px-4 text-sm font-semibold text-slate-950 disabled:opacity-50" disabled={!title.trim() || saving} type="submit">{saving ? 'Adding…' : 'Add task'}</button>
+      {error && <p className="basis-full text-sm text-red-700 dark:text-red-300" role="alert">{error}</p>}
+    </form>
+  );
+}
+
+export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus, onCreate, onQuickAdd, onShowAllDates, otherDateTaskCount = 0, sortKey, sortDir, onSort }) {
   if (!tasks.length) {
     return (
-      <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 text-center dark:border-[#343b47] dark:bg-[#14171c]">
-        <div>
-          <p className="font-medium text-slate-800 dark:text-slate-100">{otherDateTaskCount ? 'No tasks scheduled for this date' : 'No tasks match these filters'}</p>
-          <p className="mt-1 text-sm text-slate-500">
-            {otherDateTaskCount
-              ? `${otherDateTaskCount} matching ${otherDateTaskCount === 1 ? 'task is' : 'tasks are'} scheduled on other dates.`
-              : 'Try another date or clear the search.'}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {otherDateTaskCount > 0 && <button className="rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={onShowAllDates} type="button">Show all dates</button>}
-            {canWrite && <button className="rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={onCreate} type="button">Create a task</button>}
+      <div className="grid gap-3">
+        {canWrite && <QuickAdd onQuickAdd={onQuickAdd} />}
+        <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 text-center dark:border-[#343b47] dark:bg-[#14171c]">
+          <div>
+            <p className="font-medium text-slate-800 dark:text-slate-100">{otherDateTaskCount ? 'No tasks scheduled for this date' : 'No tasks match these filters'}</p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+              {otherDateTaskCount
+                ? `${otherDateTaskCount} matching ${otherDateTaskCount === 1 ? 'task is' : 'tasks are'} scheduled on other dates.`
+                : 'Try another date or clear the search.'}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {otherDateTaskCount > 0 && <button className="rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={onShowAllDates} type="button">Show all dates</button>}
+              {canWrite && <button className="rounded-lg bg-[#86bc25] px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={onCreate} type="button">Create a task</button>}
+            </div>
           </div>
         </div>
       </div>
     );
   }
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#242a33] dark:bg-[#14171c]">
+    <div className="grid gap-3">
+      {canWrite && <QuickAdd onQuickAdd={onQuickAdd} />}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#242a33] dark:bg-[#14171c]">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[880px] border-collapse text-left">
           <thead className="bg-slate-50 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:bg-[#181c22] dark:text-slate-400">
@@ -56,7 +93,7 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
               const overdue = isOverdue(task);
               return (
                 <tr className="cursor-pointer transition hover:bg-slate-50/80 dark:hover:bg-[#181c22]" key={task.id} onClick={() => onOpen(task)}>
-                  <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{taskNumber(task)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">{taskNumber(task)}</td>
                   <td className="max-w-[360px] px-4 py-3">
                     <p className={`truncate text-sm font-medium text-slate-900 dark:text-slate-100 ${['done', 'merged', 'closed'].includes(task.status) ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}`}>{task.title}</p>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400">
@@ -67,7 +104,7 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.ws || '—'}</td>
                   <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{task.owner || <span className="text-slate-600 dark:text-slate-400">Unassigned</span>}</td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs ${overdue ? 'font-semibold text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.due ? `${formatDate(task.day)} · ${task.due}` : formatDate(task.day)}</td>
-                  <td className="px-4 py-3"><span className={`text-xs font-medium ${task.priority === 'high' ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.priority === 'med' ? 'Medium' : task.priority?.[0]?.toUpperCase() + task.priority?.slice(1)}</span></td>
+                  <td className="px-4 py-3"><span className={`text-xs font-medium ${['urgent', 'high'].includes(task.priority) ? 'text-red-700 dark:text-red-400' : task.priority === 'med' ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}`}>{task.priority === 'med' ? 'Medium' : task.priority?.[0]?.toUpperCase() + task.priority?.slice(1)}</span></td>
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
                     {canWrite ? <select aria-label={`Status for ${task.title}`} className="max-w-32 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-[#343b47] dark:text-slate-200" onChange={(event) => onStatus(task, event.target.value)} value={task.status}>{STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}</select> : <StatusBadge status={task.status} />}
                   </td>
@@ -76,6 +113,7 @@ export default function TaskTable({ tasks, subtasks, canWrite, onOpen, onStatus,
             })}
           </tbody>
         </table>
+      </div>
       </div>
     </div>
   );
