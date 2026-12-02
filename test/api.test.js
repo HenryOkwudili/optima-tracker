@@ -15,6 +15,7 @@ const {
   migrate,
   removePlaceholderTasks,
   purgeExpiredTrash,
+  purgeExpiredWorkspaces,
   emitDomainEvent,
   claimNextJob,
   processNextAutomation,
@@ -859,12 +860,27 @@ test('SMTP email service builds reset links and remains usable without SMTP conf
   assert.equal(sentMessages[0].to, 'owner@example.test');
   assert.match(sentMessages[0].text, /https:\/\/tracker\.example\.test\/\?reset=safe-token/);
   assert.match(sentMessages[0].html, /href="https:\/\/tracker\.example\.test\/\?reset=safe-token"/);
+  assert.equal(await service.sendWorkspaceInvitation({
+    email: 'invitee@example.test',
+    token: 'invite-token',
+    workspaceName: 'Ops <Team>',
+    role: 'member',
+  }), true);
+  assert.equal(sentMessages[1].to, 'invitee@example.test');
+  assert.match(sentMessages[1].text, /https:\/\/tracker\.example\.test\/\?invite=invite-token/);
+  assert.match(sentMessages[1].html, /Ops &lt;Team&gt;/);
 
   const unconfigured = createEmailService({}, () => {
     assert.fail('transport must not be constructed without configuration');
   });
   assert.equal(unconfigured.configured, false);
   assert.equal(await unconfigured.sendPasswordReset({ email: 'owner@example.test', token: 'safe-token' }), false);
+  assert.equal(await unconfigured.sendWorkspaceInvitation({
+    email: 'invitee@example.test',
+    token: 'invite-token',
+    workspaceName: 'Operations',
+    role: 'member',
+  }), false);
 });
 
 test('workspace APIs enforce implemented role access and emit transactional audit/outbox events', async () => {
@@ -948,6 +964,201 @@ test('workspace APIs enforce implemented role access and emit transactional audi
   assert.ok(outbox.rows.every((row) => row.destination === 'domain' && row.payload.role === 'member'));
 });
 
+test('workspace invitations are single-use, email-bound, and support new and existing accounts', async () => {
+  const fixture = await createProjectFixture('Workspace invitations');
+  const headers = { Cookie: fixture.ownerCookie, Origin: fixture.origin };
+  const viewer = await addWorkspaceRole(fixture.workspaceId, 'viewer', 'invite-permission');
+  const forbidden = await api('POST', `/api/workspaces/${fixture.workspaceId}/invitations`, {
+    body: { email: 'blocked@example.test', role: 'member' },
+    headers: { Cookie: viewer.cookie, Origin: fixture.origin },
+  });
+  assert.equal(forbidden.status, 403);
+
+  const invite = async (email, role = 'member') => api('POST', `/api/workspaces/${fixture.workspaceId}/invitations`, {
+    body: { email, role },
+    headers,
+  });
+  const created = await invite('new-invitee@example.test');
+  assert.equal(created.status, 201);
+  assert.equal(created.json.invitation.emailSent, false);
+  assert.equal(created.json.invitation.role, 'member');
+  const expiry = new Date(created.json.invitation.expiresAt).getTime();
+  assert.ok(expiry > Date.now() + 13 * 24 * 60 * 60 * 1000);
+  assert.ok(expiry <= Date.now() + 14 * 24 * 60 * 60 * 1000 + 5000);
+  const token = new URL(created.json.invitation.invitationUrl).searchParams.get('invite');
+  const preview = await api('GET', `/api/invitations/${token}`, { anonymous: true });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.json.invitation.email, 'new-invitee@example.test');
+  assert.equal(preview.json.invitation.workspaceName, 'Workspace invitations workspace');
+
+  const acceptedNew = await api('POST', `/api/invitations/${token}/accept`, {
+    body: { displayName: 'New Invitee', password: 'N!ghtly-River-824!' },
+    headers: { Origin: fixture.origin },
+    anonymous: true,
+  });
+  assert.equal(acceptedNew.status, 200);
+  assert.equal(acceptedNew.json.workspace.role, 'member');
+  const sessionCookie = acceptedNew.headers.get('set-cookie').split(';')[0];
+  const workspaces = await api('GET', '/api/workspaces', { headers: { Cookie: sessionCookie } });
+  assert.equal(workspaces.json.workspaces[0].id, fixture.workspaceId);
+  assert.equal(workspaces.json.workspaces[0].role, 'member');
+  assert.equal((await api('POST', `/api/invitations/${token}/accept`, {
+    body: { displayName: 'Duplicate', password: 'N!ghtly-River-824!' },
+    anonymous: true,
+  })).status, 404);
+
+  const existingEmail = `existing-invitee-${crypto.randomBytes(3).toString('hex')}@example.test`;
+  const existingUser = await pool.query(
+    'INSERT INTO users (email,display_name,password_hash) VALUES ($1,$2,$3) RETURNING id',
+    [existingEmail, 'Existing Invitee', hashPassword('Existing!Password-4930')],
+  );
+  const existingCookie = await createSessionCookie(existingUser.rows[0].id);
+  const existingInvite = await invite(existingEmail, 'viewer');
+  assert.equal(existingInvite.status, 201);
+  const existingToken = new URL(existingInvite.json.invitation.invitationUrl).searchParams.get('invite');
+  const boundAddress = await api('POST', `/api/invitations/${existingToken}/accept`, {
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+    body: {},
+  });
+  assert.equal(boundAddress.status, 403);
+  const acceptedExisting = await api('POST', `/api/invitations/${existingToken}/accept`, {
+    headers: { Cookie: existingCookie, Origin: fixture.origin },
+    body: {},
+  });
+  assert.equal(acceptedExisting.status, 200);
+  assert.equal(acceptedExisting.json.workspace.role, 'viewer');
+
+  const other = await createProjectFixture('Invitation isolation');
+  const outsider = await addWorkspaceRole(other.workspaceId, 'member', 'invite-outsider');
+  const foreignList = await api('GET', `/api/workspaces/${fixture.workspaceId}/invitations`, {
+    headers: { Cookie: outsider.cookie, Origin: other.origin },
+  });
+  const unknownList = await api('GET', `/api/workspaces/${crypto.randomUUID()}/invitations`, {
+    headers: { Cookie: outsider.cookie, Origin: other.origin },
+  });
+  assert.equal(foreignList.status, 404);
+  assert.equal(unknownList.status, 404);
+  const admin = await addWorkspaceRole(fixture.workspaceId, 'admin', 'invite-admin-role');
+  const deniedAdminRole = await api('POST', `/api/workspaces/${fixture.workspaceId}/invitations`, {
+    body: { email: 'admin-invite@example.test', role: 'admin' },
+    headers: { Cookie: admin.cookie, Origin: fixture.origin },
+  });
+  assert.equal(deniedAdminRole.status, 403);
+  await pool.query('DELETE FROM task_notifications WHERE workspace_id=$1', [fixture.workspaceId]);
+});
+
+test('removing a workspace member unassigns their tasks and subtasks', async () => {
+  const fixture = await createProjectFixture('Member removal');
+  const member = await addWorkspaceRole(fixture.workspaceId, 'member', 'remove-assignee');
+  const taskRecord = await createProjectTask(
+    fixture,
+    fixture.project,
+    'Assigned to departing member',
+    task({ title: 'Assigned to departing member', assigneeId: member.id, owner: 'member' }),
+  );
+  await pool.query(
+    `INSERT INTO docs (coll,id,data,project_id,workspace_id)
+     VALUES ('subtasks',$1,$2::jsonb,$3,$4)`,
+    [
+      `sub-${crypto.randomUUID()}`,
+      JSON.stringify({ parent: taskRecord.id, title: 'Assigned subtask', assigneeId: member.id, owner: 'member' }),
+      fixture.project.id,
+      fixture.workspaceId,
+    ],
+  );
+  const removed = await api('DELETE', `/api/workspaces/${fixture.workspaceId}/members/${member.id}`, {
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(removed.status, 200);
+  const subtask = await pool.query(
+    `SELECT id FROM docs WHERE coll='subtasks' AND workspace_id=$1 AND data->>'parent'=$2`,
+    [fixture.workspaceId, taskRecord.id],
+  );
+  const assignments = await pool.query(
+    `SELECT coll,data->>'assigneeId' AS assignee_id,data->>'owner' AS owner
+     FROM docs WHERE workspace_id=$1 AND id=ANY($2::text[])`,
+    [fixture.workspaceId, [taskRecord.id, subtask.rows[0].id]],
+  );
+  assert.equal(assignments.rowCount, 2);
+  assert.ok(assignments.rows.every((row) => row.assignee_id === null && row.owner === ''));
+  assert.equal((await pool.query(
+    'SELECT 1 FROM task_assignees WHERE task_id=$1 AND user_id=$2',
+    [taskRecord.id, member.id],
+  )).rowCount, 0);
+});
+
+test('workspace members can leave, but the final owner cannot leave', async () => {
+  const fixture = await createProjectFixture('Workspace leave');
+  const secondOwner = await addWorkspaceRole(fixture.workspaceId, 'owner', 'second-owner');
+  const taskRecord = await createProjectTask(
+    fixture,
+    fixture.project,
+    'Owner task',
+    task({ title: 'Owner task', assigneeId: fixture.ownerId, owner: 'Owner' }),
+  );
+  const ownerLeave = await api('POST', `/api/workspaces/${fixture.workspaceId}/leave`, {
+    body: {},
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(ownerLeave.status, 200);
+  const taskAfterLeave = await pool.query(
+    `SELECT data->>'assigneeId' AS assignee_id,data->>'owner' AS owner
+     FROM docs WHERE id=$1 AND workspace_id=$2`,
+    [taskRecord.id, fixture.workspaceId],
+  );
+  assert.equal(taskAfterLeave.rows[0].assignee_id, null);
+  assert.equal(taskAfterLeave.rows[0].owner, '');
+  const finalOwnerLeave = await api('POST', `/api/workspaces/${fixture.workspaceId}/leave`, {
+    body: {},
+    headers: { Cookie: secondOwner.cookie, Origin: fixture.origin },
+  });
+  assert.equal(finalOwnerLeave.status, 409);
+});
+
+test('workspace deletion can be restored before its purge deadline and expired workspaces are purged', async () => {
+  const fixture = await createProjectFixture('Workspace lifecycle');
+  const path = `/api/workspaces/${fixture.workspaceId}`;
+  const deleted = await api('DELETE', path, {
+    body: { name: 'Workspace lifecycle workspace' },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(deleted.status, 200);
+  const deletedMembers = await api('GET', `${path}/members`, {
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  const unknownMembers = await api('GET', `/api/workspaces/${crypto.randomUUID()}/members`, {
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(deletedMembers.status, 404);
+  assert.equal(unknownMembers.status, 404);
+  const listed = await api('GET', '/api/workspaces', { headers: { Cookie: fixture.ownerCookie } });
+  assert.ok(!listed.json.workspaces.some((item) => item.id === fixture.workspaceId));
+  assert.ok(listed.json.deletedWorkspaces.some((item) => item.id === fixture.workspaceId));
+  const restored = await api('POST', `${path}/restore`, {
+    body: {},
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(restored.status, 200);
+  const deletedAgain = await api('DELETE', path, {
+    body: { name: 'Workspace lifecycle workspace' },
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(deletedAgain.status, 200);
+  await pool.query('UPDATE workspaces SET purge_at=now()-interval \'1 second\' WHERE id=$1', [fixture.workspaceId]);
+  const deniedRestore = await api('POST', `${path}/restore`, {
+    body: {},
+    headers: { Cookie: fixture.ownerCookie, Origin: fixture.origin },
+  });
+  assert.equal(deniedRestore.status, 404);
+  assert.ok(await purgeExpiredWorkspaces(pool) >= 1);
+  assert.equal((await pool.query('SELECT 1 FROM workspaces WHERE id=$1', [fixture.workspaceId])).rowCount, 0);
+  assert.equal((await pool.query(
+    `SELECT 1 FROM audit_log
+     WHERE workspace_id=$1 AND target_id=$1::text AND action='delete_workspace'`,
+    [fixture.workspaceId],
+  )).rowCount, 2);
+});
+
 test('workspace timezone defaults to Lagos, validates updates, and records changes', async () => {
   const owner = (await pool.query("SELECT id FROM users WHERE email='owner@example.com'")).rows[0];
   const headers = {
@@ -963,19 +1174,21 @@ test('workspace timezone defaults to Lagos, validates updates, and records chang
   const workspaceId = created.json.workspace.id;
 
   const valid = await api('PATCH', `/api/workspaces/${workspaceId}/settings`, {
-    body: { timezone: ' Europe/London ' },
+    body: { timezone: ' Europe/London ', name: 'Renamed timezone workspace' },
     headers,
   });
   assert.equal(valid.status, 200);
   assert.equal(valid.json.workspace.timezone, 'Europe/London');
+  assert.equal(valid.json.workspace.name, 'Renamed timezone workspace');
 
   const invalid = await api('PATCH', `/api/workspaces/${workspaceId}/settings`, {
     body: { timezone: 'Mars/Olympus' },
     headers,
   });
   assert.equal(invalid.status, 400);
-  const stored = await pool.query('SELECT timezone FROM workspaces WHERE id=$1', [workspaceId]);
+  const stored = await pool.query('SELECT timezone,name FROM workspaces WHERE id=$1', [workspaceId]);
   assert.equal(stored.rows[0].timezone, 'Europe/London');
+  assert.equal(stored.rows[0].name, 'Renamed timezone workspace');
 
   const audit = await pool.query(
     `SELECT action,detail FROM audit_log
@@ -992,6 +1205,20 @@ test('workspace timezone defaults to Lagos, validates updates, and records chang
   );
   assert.equal(event.rowCount, 1);
   assert.equal(event.rows[0].payload.timezone, 'Europe/London');
+  const renameAudit = await pool.query(
+    "SELECT detail FROM audit_log WHERE workspace_id=$1 AND action='rename_workspace'",
+    [workspaceId],
+  );
+  assert.equal(renameAudit.rowCount, 1);
+  assert.equal(renameAudit.rows[0].detail.name, 'Renamed timezone workspace');
+  const renameEvent = await pool.query(
+    `SELECT e.event_type,o.payload
+     FROM domain_outbox o JOIN domain_events e ON e.id=o.event_id
+     WHERE e.workspace_id=$1 AND e.event_type='workspace.renamed'`,
+    [workspaceId],
+  );
+  assert.equal(renameEvent.rowCount, 1);
+  assert.equal(renameEvent.rows[0].payload.name, 'Renamed timezone workspace');
 });
 
 test('project creation applies workspace permissions, creates default statuses, and rejects duplicate keys', async () => {

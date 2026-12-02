@@ -8,7 +8,9 @@ import Notifications from './components/Notifications.jsx';
 import Overview from './components/Overview.jsx';
 import ActivityPage from './components/ActivityPage.jsx';
 import ProjectWorkspace from './components/ProjectWorkspace.jsx';
+import InvitationAcceptance from './components/InvitationAcceptance.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import WorkspaceManagement from './components/WorkspaceManagement.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
 import InboxPage from './components/InboxPage.jsx';
@@ -52,6 +54,8 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authUser, setAuthUser] = useState(null);
   const [authWorkspace, setAuthWorkspace] = useState(null);
+  const [authWorkspaces, setAuthWorkspaces] = useState([]);
+  const [deletedWorkspaces, setDeletedWorkspaces] = useState([]);
   const [setupRequired, setSetupRequired] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authAttempt, setAuthAttempt] = useState(0);
@@ -96,6 +100,19 @@ export default function App() {
     workstreams,
   } = useTrackerData(authWorkspace?.id);
   const notificationState = useNotifications(Boolean(authUser));
+  const invitationToken = new URLSearchParams(window.location.search).get('invite');
+
+  async function reloadWorkspaces(preferredId) {
+    const workspaceData = await apiRequest('/api/workspaces');
+    setAuthWorkspaces(workspaceData.workspaces);
+    setDeletedWorkspaces(workspaceData.deletedWorkspaces || []);
+    const selected = workspaceData.workspaces.find((item) => item.id === preferredId)
+      || workspaceData.workspaces.find((item) => item.id === authWorkspace?.id)
+      || workspaceData.workspaces[0]
+      || null;
+    setAuthWorkspace(selected);
+    return selected;
+  }
 
   useEffect(() => {
     let active = true;
@@ -114,8 +131,12 @@ export default function App() {
             if (active) setAuthUser(null);
             return;
           }
-          const workspaces = await apiRequest('/api/workspaces');
-          if (active) setAuthWorkspace(workspaces.workspaces[0] || null);
+          const workspaceData = await apiRequest('/api/workspaces');
+          if (active) {
+            setAuthWorkspaces(workspaceData.workspaces);
+            setDeletedWorkspaces(workspaceData.deletedWorkspaces || []);
+            setAuthWorkspace(workspaceData.workspaces[0] || null);
+          }
         }
       } catch (error) {
         if (active) {
@@ -396,6 +417,7 @@ export default function App() {
   );
   const dayCount = new Set(tasks.map((task) => task.day).filter(Boolean)).size;
 
+  if (invitationToken) return <InvitationAcceptance token={invitationToken} />;
   if (authLoading) {
     return <main className="grid min-h-screen place-items-center bg-[#f4f5f7] text-sm text-slate-500 dark:bg-[#0c0e11] dark:text-slate-300" role="status">Loading Cortex Tracker…</main>;
   }
@@ -417,11 +439,20 @@ export default function App() {
         setupRequired={setupRequired}
         onAuthenticated={async () => {
           const me = await apiRequest('/api/auth/me');
-          const workspaces = await apiRequest('/api/workspaces');
           setAuthUser(me.user);
           setSetupRequired(false);
-          setAuthWorkspace(workspaces.workspaces[0] || null);
+          await reloadWorkspaces();
         }}
+      />
+    );
+  }
+  if (!authWorkspace) {
+    return (
+      <WorkspaceManagement
+        deletedWorkspaces={deletedWorkspaces}
+        onRefreshWorkspaces={reloadWorkspaces}
+        userId={authUser.id}
+        workspaces={authWorkspaces}
       />
     );
   }
@@ -431,7 +462,14 @@ export default function App() {
       <div className="hidden h-screen lg:sticky lg:top-0 lg:block">{renderSidebar(collapsed, () => setCollapsed((value) => !value))}</div>
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
-        {page === 'projects' ? <ProjectWorkspace userId={authUser.id} workspace={authWorkspace} />
+        {page === 'projects' ? <ProjectWorkspace
+          deletedWorkspaces={deletedWorkspaces}
+          onRefreshWorkspaces={reloadWorkspaces}
+          onSwitchWorkspace={(id) => setAuthWorkspace(authWorkspaces.find((item) => item.id === id) || null)}
+          userId={authUser.id}
+          workspace={authWorkspace}
+          workspaces={authWorkspaces}
+        />
           : page === 'reports' ? <ReportsDashboard workspace={authWorkspace} workspaceRole={authWorkspace?.role} />
           : page === 'activity' ? <ActivityPage workspace={authWorkspace} />
           : page === 'my-tasks' ? <MyTasksPage />

@@ -38,7 +38,7 @@ The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans
 
 ## NTF Must module (2 December 2026)
 
-The original implementation had an overdue-task popover and a password-reset API, but no persisted event-notification/read model, SMTP sender or reset-link UI. The notification migration adds assignment, mention, watched-task comment/status and accepted-invitation events; recipient-scoped read APIs and polling update the bell count and Inbox. Optional SMTP configuration is `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `APP_URL`; without it, the application stays usable and reset requests retain a generic response. Password-reset messages have HTML and text bodies. FR-NTF-05 remains Partial because workspace invitation routes do not exist yet, so invite email cannot be sent through the application.
+The original implementation had an overdue-task popover and a password-reset API, but no persisted event-notification/read model, SMTP sender or reset-link UI. The notification migration adds assignment, mention, watched-task comment/status and accepted-invitation events; recipient-scoped read APIs and polling update the bell count and Inbox. Optional SMTP configuration is `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `APP_URL`; without it, the application stays usable and reset requests retain a generic response. Password-reset and invitation messages have HTML and text bodies. With workspace invitations implemented, FR-NTF-05 now meets its Must acceptance gate.
 
 ## FIL Must module
 
@@ -65,6 +65,12 @@ The shared append-only `audit_log` remains the system of record. Request IP and 
 ## AUT Must module
 
 The original code already had first-account setup, cookie authentication/logout, scrypt password verification, password-reset email/UI, hashed session tokens and Origin checks for cookie writes. New work adds dummy-hash verification for unknown users, measured login-failure timing, sliding session renewal, reset request throttling and one-time token consumption, session invalidation on reset, password-change API/UI, and Origin enforcement for unauthenticated writes. The prior 12 baseline tests remain intact. FR-AUT-02 is Partial because invitation-only signup is absent; FR-AUT-08 is Partial because throttles are process-local; Should/Could profile, 2FA, SSO and session-management requirements remain unimplemented.
+
+## WSP Must module
+
+The `backup/pre-copilot` tree had no workspace-route module or invitation-acceptance UI. This slice adds workspace administration and switching, 14-day hashed single-use invitations for new and existing accounts, optional SMTP invite delivery, member removal/leave with task unassignment, name-confirmed soft deletion, Owner restoration, and scheduled expired-workspace purge. Migration `020_retain_audit_on_workspace_purge.sql` removes the workspace foreign key from the append-only audit log so purge preserves audit history; associated outbox rows are removed before the deleted workspace's events.
+
+Combined workspace settings writes now record separate rename and timezone audit events plus domain events, so each changed setting remains observable. WSP invitation and administration screens expose success, denied, retryable and recovery states; light/dark browser tests include axe scans. FR-WSP-03/04 and FR-NTF-05 are Done. FR-WSP-01/02/06/07/11 remain Partial for unimplemented links/general saved views, incomplete full role-matrix evidence, missing Owner deletion notification and personal-data/backup retention, and due/scheduled-time semantics. Placeholder claims, guest/private projects, custom roles and additional workspace settings remain missing.
 
 ## PRJ Must module (2 December 2026)
 

@@ -3,7 +3,7 @@ const crypto=require('crypto');
 const {setSessionCookie,clearSessionCookie,hashSecret,hashPassword,verifyPassword,validatePassword}=require('../services/security');
 const {ensureWorkspaceDefaults}=require('../services/workspace-defaults');
 const { write } = require('../db/write');
-const { recordAuditEvent } = require('../services/foundation');
+const { emitDomainEvent, recordAuditEvent } = require('../services/foundation');
 module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
  const signInAttempts=new Map(),registrationAttempts=new Map(),resetAttempts=new Map();
  const dummyPasswordHash=hashPassword(crypto.randomBytes(32).toString('hex'));
@@ -371,5 +371,143 @@ module.exports=function registerAuthRoutes(app,pool,{emailService}={}){
     res.json({ user: req.user });
   });
 
+  app.get('/api/invitations/:token', async (req, res) => {
+    const token = typeof req.params.token === 'string' ? req.params.token : '';
+    const { rows } = await pool.query(
+      `SELECT invitation.email,invitation.role,invitation.expires_at,workspace.name AS workspace_name
+       FROM invitations invitation
+       JOIN workspaces workspace ON workspace.id=invitation.workspace_id
+       WHERE invitation.token_hash=$1 AND invitation.accepted_at IS NULL
+         AND invitation.revoked_at IS NULL AND invitation.expires_at>now()
+         AND workspace.deleted_at IS NULL`,
+      [hashSecret(token)],
+    );
+    if (!rows.length) return res.status(404).json({ error: 'This invitation is invalid or has expired.' });
+    const invitation = rows[0];
+    return res.json({
+      invitation: {
+        email: invitation.email,
+        role: invitation.role,
+        workspaceName: invitation.workspace_name,
+        expiresAt: invitation.expires_at,
+      },
+    });
+  });
+
+  app.post('/api/invitations/:token/accept', async (req, res) => {
+    if (!req.user && rateLimited(registrationAttempts, clientAddress(req), 20, 60 * 60 * 1000)) {
+      res.set('Retry-After', '3600');
+      return res.status(429).json({ error: 'Too many sign-up attempts.' });
+    }
+    const token = typeof req.params.token === 'string' ? req.params.token : '';
+    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    let sessionToken = null;
+    let sessionExpiry = null;
+    try {
+      const result = await write(pool, async (client) => {
+        const invitationResult = await client.query(
+          `SELECT invitation.id,invitation.workspace_id,invitation.email,invitation.role,
+                  workspace.name AS workspace_name
+           FROM invitations invitation
+           JOIN workspaces workspace ON workspace.id=invitation.workspace_id
+           WHERE invitation.token_hash=$1 AND invitation.accepted_at IS NULL
+             AND invitation.revoked_at IS NULL AND invitation.expires_at>now()
+             AND workspace.deleted_at IS NULL
+           FOR UPDATE OF invitation`,
+          [hashSecret(token)],
+        );
+        if (!invitationResult.rowCount) {
+          throw Object.assign(new Error('This invitation is invalid or has expired.'), { status: 404 });
+        }
+        const invitation = invitationResult.rows[0];
+        let user;
+        if (req.user) {
+          const account = await client.query(
+            'SELECT id,email,display_name FROM users WHERE id=$1',
+            [req.user.id],
+          );
+          if (!account.rowCount || account.rows[0].email.toLowerCase() !== invitation.email.toLowerCase()) {
+            throw Object.assign(new Error('Sign in with the invited email address to accept.'), { status: 403 });
+          }
+          user = account.rows[0];
+        } else {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(invitation.email)) {
+            throw Object.assign(new Error('This invitation has an invalid email address.'), { status: 400 });
+          }
+          if (!displayName || displayName.length > 80) {
+            throw Object.assign(new Error('Enter a display name of 1-80 characters.'), { status: 400 });
+          }
+          const passwordError = validatePassword(password, invitation.email);
+          if (passwordError) throw Object.assign(new Error(passwordError), { status: 400 });
+          const created = await client.query(
+            `INSERT INTO users (email,display_name,password_hash)
+             VALUES ($1,$2,$3) RETURNING id,email,display_name`,
+            [invitation.email.toLowerCase(), displayName, hashPassword(password)],
+          );
+          user = created.rows[0];
+          sessionToken = crypto.randomBytes(32).toString('base64url');
+          sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+          await client.query(
+            'INSERT INTO sessions (user_id,token_hash,expires_at) VALUES ($1,$2,$3)',
+            [user.id, hashSecret(sessionToken), sessionExpiry],
+          );
+          await client.query(
+            'INSERT INTO notification_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING',
+            [user.id],
+          );
+        }
+        const existingMembership = await client.query(
+          'SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2',
+          [invitation.workspace_id, user.id],
+        );
+        if (existingMembership.rowCount) {
+          throw Object.assign(new Error('This account already belongs to the workspace.'), { status: 409 });
+        }
+        await client.query(
+          'INSERT INTO workspace_members (workspace_id,user_id,role) VALUES ($1,$2,$3)',
+          [invitation.workspace_id, user.id, invitation.role],
+        );
+        await client.query(
+          'UPDATE invitations SET accepted_at=now() WHERE id=$1 AND accepted_at IS NULL',
+          [invitation.id],
+        );
+        await recordAuditEvent(client, {
+          workspaceId: invitation.workspace_id,
+          actorId: user.id,
+          actorName: user.display_name,
+          action: 'accept_invitation',
+          targetType: 'invitation',
+          targetId: invitation.id,
+          detail: { role: invitation.role },
+        });
+        await emitDomainEvent(client, {
+          workspaceId: invitation.workspace_id,
+          eventType: 'workspace.invitation_accepted',
+          aggregateType: 'workspace',
+          aggregateId: invitation.workspace_id,
+          payload: { email: invitation.email, role: invitation.role },
+          destination: 'domain',
+        });
+        return {
+          user: { id: user.id, email: user.email, displayName: user.display_name },
+          workspace: {
+            id: invitation.workspace_id,
+            name: invitation.workspace_name,
+            role: invitation.role,
+          },
+        };
+      });
+      if (sessionToken) setSessionCookie(res, sessionToken, sessionExpiry);
+      return res.json({ ...result.result, ok: true });
+    } catch (error) {
+      if (error.status) return res.status(error.status).json({ error: error.message });
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'An account with the invited email already exists. Sign in to accept.' });
+      }
+      console.error('Invitation acceptance failed:', error);
+      return res.status(500).json({ error: 'The invitation could not be accepted.' });
+    }
+  });
 
 };

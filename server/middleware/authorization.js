@@ -19,7 +19,14 @@ module.exports = function createAuthorization(pool) {
       const workspaceId = req.params.workspaceId || req.params.id;
       if (!workspaceId) return res.status(404).json({ error: 'That workspace was not found.' });
       try {
-        const membership = await workspaceMembership(pool, workspaceId, req.user.id);
+        const { rows } = await pool.query(
+          `SELECT wm.role
+           FROM workspace_members wm
+           JOIN workspaces w ON w.id=wm.workspace_id AND w.deleted_at IS NULL
+           WHERE wm.workspace_id=$1 AND wm.user_id=$2`,
+          [workspaceId, req.user.id],
+        );
+        const membership = rows[0] || null;
         if (!membership) return res.status(404).json({ error: 'That workspace was not found.' });
         const effectiveRole = req.apiTokenRecord?.kind === 'service'
           && ['viewer', 'member', 'admin'].indexOf(req.apiTokenRecord.role) < ['viewer', 'member', 'admin', 'owner'].indexOf(membership.role)

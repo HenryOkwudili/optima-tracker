@@ -47,4 +47,36 @@ async function purgeExpiredTrash(pool) {
   }
 }
 
-module.exports = { removePlaceholderTasks, purgeExpiredTrash };
+async function purgeExpiredWorkspaces(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const expired = await client.query(
+      `SELECT id FROM workspaces
+       WHERE deleted_at IS NOT NULL AND purge_at IS NOT NULL AND purge_at<=now()
+       FOR UPDATE SKIP LOCKED`,
+    );
+    const workspaceIds = expired.rows.map((row) => row.id);
+    if (!workspaceIds.length) {
+      await client.query('COMMIT');
+      return 0;
+    }
+    await client.query(
+      `DELETE FROM domain_outbox
+       WHERE event_id IN (
+         SELECT id FROM domain_events WHERE workspace_id=ANY($1::uuid[])
+       )`,
+      [workspaceIds],
+    );
+    await client.query('DELETE FROM workspaces WHERE id=ANY($1::uuid[])', [workspaceIds]);
+    await client.query('COMMIT');
+    return workspaceIds.length;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { removePlaceholderTasks, purgeExpiredTrash, purgeExpiredWorkspaces };

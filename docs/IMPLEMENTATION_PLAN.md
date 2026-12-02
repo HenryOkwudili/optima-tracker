@@ -34,9 +34,9 @@ Exit gate: authentication/workspace isolation works; foundations have real-Postg
 
 The prior Phase 2 list skipped the Must-have project foundation (PRJ-01..06), even though the BRD dependency map puts projects before tasks, fields, and per-project guest/private access. Add these prerequisites before the dependent slices.
 
-1. Complete FR-WSP-11 time-zone behavior (settings are started; due-time and scheduled-time semantics remain).
-2. Complete Must-have project foundations FR-PRJ-01..06. These are now implemented and pass PostgreSQL, browser, permission-state and accessibility gates.
-3. Continue the agreed global Must order with TSK, REL, FLD, VWS, SPR, SRC, COL, NTF, FIL, RPT, IMP, AUTO, INT and ADM. Defer all Should work until every Must is complete, then complete Should before Could. PRJ-07 is Should; PRJ-08..09 are Could.
+1. Must-have project foundations FR-PRJ-01..06 are implemented and pass PostgreSQL, browser, permission-state and accessibility gates.
+2. The agreed module order through TSK, REL, FLD, VWS, SPR, SRC, COL, NTF, FIL, RPT, IMP, INT, AUTO, ADM and AUT has been worked through.
+3. WSP is the final module in the agreed Must sequence. WSP-03/04 and NTF-05 now pass; WSP-01/02/06/07/11 remain Partial pending the documented role-matrix, retention/notification and timezone gaps. Defer Should/Could work until the remaining Must gaps are closed. PRJ-07 is Should; PRJ-08..09 are Could.
 
 Work from the existing task/subtask behavior but migrate it into project/workspace entities without losing legacy close-out data.
 
@@ -79,5 +79,5 @@ Current manual/dependency deferrals:
 - Independent penetration test
 - Manual screen-reader audit
 - Cross-browser audit
-- SMTP and third-party credentials
+- Production SMTP delivery verification and third-party credentials
 - Legal data-processing agreement

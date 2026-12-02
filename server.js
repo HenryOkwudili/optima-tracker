@@ -1,7 +1,7 @@
 'use strict';
 const {createApp}=require('./server/app');
 const {DATABASE_URL,makePool,migrate}=require('./server/db/core');
-const {removePlaceholderTasks,purgeExpiredTrash}=require('./server/db/cleanup');
+const {removePlaceholderTasks,purgeExpiredTrash,purgeExpiredWorkspaces}=require('./server/db/cleanup');
 const {emitDomainEvent,claimNextJob,recordAuditEvent}=require('./server/services/foundation');
 const {processNextWebhook}=require('./server/services/webhooks');
 const {processNextAutomation,purgeOldAutomationRuns}=require('./server/services/automations');
@@ -21,12 +21,15 @@ async function main() {
 
   const purged = await purgeExpiredTrash(pool);
   if (purged) console.log(`Purged ${purged} expired trash items.`);
+  const purgedWorkspaces = await purgeExpiredWorkspaces(pool);
+  if (purgedWorkspaces) console.log(`Purged ${purgedWorkspaces} expired workspaces.`);
   const purgeTimer = setInterval(() => {
-    purgeExpiredTrash(pool)
-      .then((count) => {
-        if (count) console.log(`Purged ${count} expired trash items.`);
+    Promise.all([purgeExpiredTrash(pool), purgeExpiredWorkspaces(pool)])
+      .then(([trashCount, workspaceCount]) => {
+        if (trashCount) console.log(`Purged ${trashCount} expired trash items.`);
+        if (workspaceCount) console.log(`Purged ${workspaceCount} expired workspaces.`);
       })
-      .catch((error) => console.error('Trash purge failed:', error));
+      .catch((error) => console.error('Expired data purge failed:', error));
   }, 60 * 60 * 1000);
   purgeTimer.unref();
   const webhookTimer = setInterval(() => {
@@ -53,6 +56,7 @@ module.exports = {
   migrate,
   removePlaceholderTasks,
   purgeExpiredTrash,
+  purgeExpiredWorkspaces,
   emitDomainEvent,
   claimNextJob,
   recordAuditEvent,

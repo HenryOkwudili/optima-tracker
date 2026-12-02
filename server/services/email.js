@@ -28,9 +28,22 @@ function createEmailService(env = process.env, transportFactory = nodemailer.cre
     secure,
     ...(user ? { auth: { user, pass: password } } : {}),
   }) : null;
+  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
 
   return {
     configured,
+    invitationUrl(token) {
+      if (!validAppUrl) return null;
+      const link = new URL('/', appUrl);
+      link.searchParams.set('invite', token);
+      return link.toString();
+    },
     async sendPasswordReset({ email, token }) {
       if (!transporter) return false;
       const link = new URL('/', appUrl);
@@ -42,6 +55,21 @@ function createEmailService(env = process.env, transportFactory = nodemailer.cre
         subject: 'Reset your Cortex Tracker password',
         text: `Use this link within one hour to reset your password: ${resetUrl}`,
         html: `<p>Use this link within one hour to reset your password:</p><p><a href="${resetUrl}">Reset password</a></p>`,
+      });
+      return true;
+    },
+    async sendWorkspaceInvitation({ email, token, workspaceName, role }) {
+      if (!transporter) return false;
+      const invitationUrl = this.invitationUrl(token);
+      if (!invitationUrl) return false;
+      const safeWorkspaceName = escapeHtml(workspaceName);
+      const safeRole = escapeHtml(role);
+      await transporter.sendMail({
+        from,
+        to: email,
+        subject: `Invitation to ${workspaceName} on Cortex Tracker`,
+        text: `You have been invited to join ${workspaceName} as a ${role}. Accept within 14 days: ${invitationUrl}`,
+        html: `<p>You have been invited to join ${safeWorkspaceName} as a ${safeRole}.</p><p><a href="${invitationUrl}">Accept invitation</a> within 14 days.</p>`,
       });
       return true;
     },

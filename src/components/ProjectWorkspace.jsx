@@ -8,6 +8,7 @@ import ProjectImportExport from './ProjectImportExport.jsx';
 import WorkspaceAutomations from './WorkspaceAutomations.jsx';
 import WorkspaceAuditLog from './WorkspaceAuditLog.jsx';
 import WorkspaceIntegrations from './WorkspaceIntegrations.jsx';
+import WorkspaceManagement from './WorkspaceManagement.jsx';
 import TaskRelationshipsPanel from './TaskRelationshipsPanel.jsx';
 import {
   LabelRow,
@@ -55,7 +56,14 @@ function readTaskViewPreferences(workspaceId, projectId) {
   }
 }
 
-export default function ProjectWorkspace({ workspace, userId }) {
+export default function ProjectWorkspace({
+  workspace,
+  userId,
+  workspaces = [],
+  deletedWorkspaces = [],
+  onSwitchWorkspace,
+  onRefreshWorkspaces,
+}) {
   const [projects, setProjects] = useState([]);
   const [members, setMembers] = useState([]);
   const [projectId, setProjectId] = useState(() => new URLSearchParams(window.location.search).get('project') || '');
@@ -687,6 +695,17 @@ export default function ProjectWorkspace({ workspace, userId }) {
         </div>
         {canCreate && <button className={primary} onClick={() => setShowCreate(true)} type="button">New project</button>}
       </header>
+
+      <WorkspaceManagement
+        deletedWorkspaces={deletedWorkspaces}
+        members={members}
+        onRefreshMembers={loadProjects}
+        onRefreshWorkspaces={onRefreshWorkspaces}
+        onSwitchWorkspace={onSwitchWorkspace}
+        userId={userId}
+        workspace={workspace}
+        workspaces={workspaces}
+      />
 
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/30 dark:text-red-200" role="alert">{error}</p>}
 

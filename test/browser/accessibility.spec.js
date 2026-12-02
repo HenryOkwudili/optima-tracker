@@ -168,6 +168,7 @@ function projectFixture() {
 
 async function mockProjectApi(page, {
   role = 'owner',
+  availableWorkspaces,
   projects = [],
   projectListStatus = 200,
   listDelay = 0,
@@ -215,6 +216,9 @@ async function mockProjectApi(page, {
   let remainingPasswordChangeFailures = passwordChangeFailures;
   const members = [{ id: 'user-1', displayName: 'Alex', email: 'alex@example.com', role }];
   const workspace = { id: 'workspace-1', name: 'Operations workspace', timezone: 'Africa/Lagos', role };
+  const workspaceList = availableWorkspaces || [workspace];
+  const deletedWorkspaces = [];
+  const invitations = [];
 
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
@@ -238,8 +242,62 @@ async function mockProjectApi(page, {
       }
       return send(200, { ok: true });
     }
-    if (requestPath === '/api/workspaces') return send(200, { workspaces: [workspace] });
-    if (requestPath === '/api/workspaces/workspace-1/members') return send(200, { members });
+    if (requestPath === '/api/workspaces' && method === 'GET') return send(200, { workspaces: workspaceList, deletedWorkspaces });
+    const workspaceMembersPath = /^\/api\/workspaces\/([^/]+)\/members$/.exec(requestPath);
+    if (workspaceMembersPath && method === 'GET') {
+      return send(200, { members: workspaceMembersPath[1] === 'workspace-1' ? members : [] });
+    }
+    const invitationsPath = /^\/api\/workspaces\/([^/]+)\/invitations$/.exec(requestPath);
+    if (invitationsPath && method === 'GET') return send(200, { invitations });
+    if (invitationsPath && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const invitation = {
+        id: `invitation-${invitations.length + 1}`,
+        email: input.email,
+        role: input.role,
+        expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+        emailSent: false,
+        invitationUrl: 'https://tracker.example.test/?invite=one-time-token',
+      };
+      invitations.unshift(invitation);
+      return send(201, { invitation });
+    }
+    if (/^\/api\/workspaces\/[^/]+\/invitations\/[^/]+$/.test(requestPath) && method === 'DELETE') {
+      const invitationId = requestPath.split('/').at(-1);
+      const index = invitations.findIndex((item) => item.id === invitationId);
+      if (index >= 0) invitations.splice(index, 1);
+      return send(200, { ok: true });
+    }
+    if (/^\/api\/workspaces\/[^/]+\/settings$/.test(requestPath) && method === 'PATCH') {
+      Object.assign(workspace, route.request().postDataJSON());
+      return send(200, { workspace });
+    }
+    if (requestPath === '/api/workspaces' && method === 'POST') {
+      const input = route.request().postDataJSON();
+      const created = { id: `workspace-${workspaceList.length + 1}`, name: input.name, timezone: 'Africa/Lagos', role: 'owner' };
+      workspaceList.push(created);
+      return send(201, { workspace: created });
+    }
+    if (/^\/api\/workspaces\/[^/]+\/members\/[^/]+$/.test(requestPath) && method === 'PATCH') {
+      const memberId = requestPath.split('/').at(-1);
+      const member = members.find((item) => item.id === memberId);
+      if (member) Object.assign(member, route.request().postDataJSON());
+      return send(200, { ok: true });
+    }
+    if (/^\/api\/workspaces\/[^/]+\/members\/[^/]+$/.test(requestPath) && method === 'DELETE') {
+      const memberId = requestPath.split('/').at(-1);
+      const index = members.findIndex((item) => item.id === memberId);
+      if (index >= 0) members.splice(index, 1);
+      return send(200, { ok: true });
+    }
+    if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'GET') {
+      if (listDelay) await new Promise((resolve) => setTimeout(resolve, listDelay));
+      if (projectListStatus !== 200) return send(projectListStatus, { error: 'You do not have permission to view these projects.' });
+      return send(200, { projects: projectList });
+    }
+    if (/^\/api\/workspaces\/[^/]+\/projects$/.test(requestPath) && method === 'GET') {
+      return send(200, { projects: [] });
+    }
     if (requestPath === '/api/workspaces/workspace-1/audit-log' && method === 'GET') {
       auditRequests.push(url.toString());
       if (remainingAuditFailures > 0) {
@@ -257,11 +315,6 @@ async function mockProjectApi(page, {
       if (activityStatus !== 200) return send(activityStatus, { error: 'Activity is unavailable.' });
       const selectedProjectId = url.searchParams.get('projectId');
       return send(200, { activity: selectedProjectId ? activityItems.filter((item) => item.project_id === selectedProjectId) : activityItems });
-    }
-    if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'GET') {
-      if (listDelay) await new Promise((resolve) => setTimeout(resolve, listDelay));
-      if (projectListStatus !== 200) return send(projectListStatus, { error: 'You do not have permission to view these projects.' });
-      return send(200, { projects: projectList });
     }
     if (requestPath === '/api/workspaces/workspace-1/projects' && method === 'POST') {
       if (!['member', 'admin', 'owner'].includes(role)) {
@@ -1052,6 +1105,93 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('heading', { name: 'Operations' })).toBeVisible();
     await expect(page.getByText('No custom fields defined yet.')).toBeVisible();
     await expectNoLegacyBranding(page);
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace administration supports settings, invitations, creation and switching in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+
+    await page.getByLabel('Workspace name').fill('Renamed workspace');
+    await page.getByLabel('Time zone').fill('Europe/London');
+    await page.getByRole('button', { name: 'Save workspace settings' }).click();
+    await expect(page.getByText('Workspace settings saved.', { exact: true })).toBeVisible();
+
+    await page.getByLabel('Email address').fill('invitee@example.test');
+    await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('viewer');
+    await page.getByRole('button', { name: 'Create invitation' }).click();
+    await expect(page.getByLabel('One-time invitation link')).toHaveValue(/invite=one-time-token/);
+    await expect(page.getByText('invitee@example.test · viewer')).toBeVisible();
+
+    await page.getByLabel('Create another workspace').fill('Expansion');
+    const workspaceCreated = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/workspaces' && response.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+    expect((await workspaceCreated).status()).toBe(201);
+    await expect(page.getByLabel('Active workspace')).toHaveValue('workspace-2');
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`workspace viewers see a visible management-denied state in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    await mockProjectApi(page, { role: 'viewer', projects: [projectFixture()] });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Projects' }).click();
+    await expect(page.getByText('Only workspace Admins and Owners can manage settings, invitations, and membership.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Email address')).toHaveCount(0);
+    await expectNoSeriousAxeViolations(page);
+  });
+
+  test(`invited new users can create an account and accept the invitation in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    let acceptedBody;
+    await page.route('**/api/**', async (route) => {
+      const request = route.request();
+      const requestPath = new URL(request.url()).pathname;
+      if (requestPath === '/api/invitations/one-time-token' && request.method() === 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            invitation: {
+              email: 'new-user@example.test',
+              role: 'member',
+              workspaceName: 'Invited workspace',
+              expiresAt: '2026-12-16T00:00:00.000Z',
+            },
+          }),
+        });
+      }
+      if (requestPath === '/api/auth/me') {
+        return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Sign in to continue.' }) });
+      }
+      if (requestPath === '/api/auth/status') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ setupRequired: false }) });
+      }
+      if (requestPath === '/api/invitations/one-time-token/accept' && request.method() === 'POST') {
+        acceptedBody = request.postDataJSON();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            user: { id: 'new-user', email: 'new-user@example.test', displayName: 'New User' },
+            workspace: { id: 'workspace-2', name: 'Invited workspace', role: 'member' },
+          }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.goto('/?invite=one-time-token');
+    await expect(page.getByText('Invited workspace')).toBeVisible();
+    await page.getByLabel('Display name').fill('New User');
+    await page.getByLabel('Create a password').fill('Strong!Password-4701');
+    await page.getByRole('button', { name: 'Create account and accept' }).click();
+    await expect(page.getByRole('status')).toContainText('You joined Invited workspace.');
+    expect(acceptedBody).toEqual({ displayName: 'New User', password: 'Strong!Password-4701' });
     await expectNoSeriousAxeViolations(page);
   });
 
