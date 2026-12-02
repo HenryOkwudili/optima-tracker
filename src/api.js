@@ -7,13 +7,16 @@ export class ApiError extends Error {
 }
 
 export async function apiRequest(path, { method = 'GET', body, signal } = {}) {
+  const requestBody = body === undefined && !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
+    ? {}
+    : body;
   let response;
   try {
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: requestBody === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: requestBody === undefined ? undefined : JSON.stringify(requestBody),
       signal,
     });
   } catch (error) {

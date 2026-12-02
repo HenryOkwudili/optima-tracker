@@ -296,6 +296,30 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
   });
 
+  test(`auth service failures are retryable in ${theme} theme`, async ({ page }) => {
+    await setTheme(page, theme);
+    let statusCalls = 0;
+    let failStatus = true;
+    await page.route('**/api/auth/status', async (route) => {
+      statusCalls += 1;
+      const setupRequired = !failStatus;
+      await route.fulfill({
+        status: failStatus ? 503 : 200,
+        contentType: 'application/json',
+        body: JSON.stringify(setupRequired ? { setupRequired } : { error: 'Authentication is not ready.' }),
+      });
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Could not connect' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Authentication is not ready.');
+    await expectNoSeriousAxeViolations(page);
+    failStatus = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Set up your workspace' })).toBeVisible();
+    expect(statusCalls).toBeGreaterThan(1);
+  });
+
   test(`tracker screens have no serious ${theme}-theme accessibility violations`, async ({ page }) => {
     await setTheme(page, theme);
     await mockApi(page);
@@ -341,6 +365,96 @@ for (const theme of ['light', 'dark']) {
     await expectNoSeriousAxeViolations(page);
   });
 }
+
+test('authenticated task deletion sends JSON and removes the task from the tracker', async ({ page }) => {
+  let tasks = [structuredClone(taskFixture)];
+  let deleteContentType;
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const requestPath = new URL(request.url()).pathname;
+    let response = { status: 200, body: {} };
+
+    if (requestPath === '/api/auth/status') {
+      response.body = { setupRequired: false };
+    } else if (requestPath === '/api/auth/me') {
+      response.body = { user: { id: 'user-1', email: 'alex@example.com', displayName: 'Alex' } };
+    } else if (requestPath === '/api/workspaces') {
+      response.body = { workspaces: [{ id: 'workspace-1', name: 'Close-out', timezone: 'Africa/Lagos', role: 'owner' }] };
+    } else if (requestPath === '/api/sync') {
+      response.body = {
+        rev: tasks.length ? 1 : 2,
+        tasks,
+        subtasks: [],
+        workstreams: ['Operations'],
+        owners: ['Alex'],
+        assignees: [],
+      };
+    } else if (requestPath === `/api/tasks/${taskFixture.id}` && request.method() === 'DELETE') {
+      deleteContentType = request.headers()['content-type'];
+      tasks = [];
+      response.body = { ok: true, existed: true, rev: 2 };
+    }
+
+    await route.fulfill({
+      status: response.status,
+      contentType: 'application/json',
+      body: JSON.stringify(response.body),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Show all dates' }).click();
+  await page.getByText('Review close-out checklist').click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+
+  await expect(page.getByText('Review close-out checklist')).toHaveCount(0);
+  expect(deleteContentType).toMatch(/^application\/json(?:;|$)/i);
+});
+
+test('removing a team owner sends JSON and updates the settings list', async ({ page }) => {
+  let owners = ['Paul'];
+  let deleteContentType;
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const requestPath = new URL(request.url()).pathname;
+    let response = { status: 200, body: {} };
+
+    if (requestPath === '/api/auth/status') {
+      response.body = { setupRequired: false };
+    } else if (requestPath === '/api/auth/me') {
+      response.body = { user: { id: 'user-1', email: 'alex@example.com', displayName: 'Alex' } };
+    } else if (requestPath === '/api/workspaces') {
+      response.body = { workspaces: [{ id: 'workspace-1', name: 'Close-out', timezone: 'Africa/Lagos', role: 'owner' }] };
+    } else if (requestPath === '/api/sync') {
+      response.body = {
+        rev: owners.length ? 1 : 2,
+        tasks: [],
+        subtasks: [],
+        workstreams: [],
+        owners,
+        assignees: [],
+      };
+    } else if (requestPath === '/api/options/owners/Paul' && request.method() === 'DELETE') {
+      deleteContentType = request.headers()['content-type'];
+      owners = [];
+      response.body = { ok: true, rev: 2 };
+    }
+
+    await route.fulfill({
+      status: response.status,
+      contentType: 'application/json',
+      body: JSON.stringify(response.body),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Manage lists' }).click();
+  await page.getByRole('button', { name: 'Remove Paul' }).click();
+
+  await expect(page.getByText('No team owners added yet.')).toBeVisible();
+  expect(deleteContentType).toMatch(/^application\/json(?:;|$)/i);
+});
 
 test('project owners can create a project, manage statuses and labels, and add numbered tasks', async ({ page }) => {
   await mockProjectApi(page);

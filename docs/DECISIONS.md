@@ -30,9 +30,9 @@ The BRD's “Built” labels are planning metadata, not evidence. Each requireme
 
 The BRD claims 77 API tests, 17 browser scenarios, automated accessibility scans, and a 20,000-task benchmark (a prior implementation request also specified 10,000). These claimed counts and performance assertions are **not verified by the repository's narrower assets**:
 
-- API tests: 22 named `node:test` cases exist (21 real-PostgreSQL integration cases and one public API case); the original baseline's 12 named tests are retained.
-- Browser tests: 16 Playwright cases exist. They cover setup, sign-in, tracker and project screens; they are not the BRD's 17 end-to-end scenarios and mock API responses.
-- Accessibility: axe-core runs 18 WCAG 2.1 A/AA scans across setup, sign-in, tracker and project list/detail screens in light and dark themes. Serious/critical violations fail.
+- API tests: 23 named `node:test` cases exist (21 real-PostgreSQL integration cases, one public API case, and one Vite proxy case); the original baseline's 12 named tests are retained.
+- Browser tests: 20 Playwright cases exist. They cover setup, sign-in, auth-service errors, tracker and project screens; they are not the BRD's 17 end-to-end scenarios and most mock API responses.
+- Accessibility: axe-core runs 20 WCAG 2.1 A/AA scans across setup, sign-in, auth-error, tracker and project list/detail screens in light and dark themes. Serious/critical violations fail.
 - Benchmark: a script and runs exist. A local 20,000-task `/api/sync` run measured 170.44 ms and 4,606,759 response bytes; a 10,000-task run measured 107.78 ms and 2,286,759 bytes. These are not UI-render benchmarks or evidence of the BRD's 0.3-second usability target.
 - CI: `.github/workflows/quality.yml` runs PostgreSQL tests, build, browser/accessibility tests, and the 20,000-task benchmark.
 

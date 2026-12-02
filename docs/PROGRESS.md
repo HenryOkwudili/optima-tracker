@@ -13,6 +13,6 @@ Recomputed against the actual repository after the PRJ Must module: 6 Done, 60 P
 | Phase 5: integrations and automation | Pending | 0 | |
 | Phase 6: security, administration, docs, AI and mobile | Pending | 0 | |
 
-Baseline: 12 named tests on `backup/pre-copilot`. Current: 22 passing named `node:test` cases (21 real-PostgreSQL integration cases and 1 public API case), plus 16 Playwright cases and 18 axe scans; the full BRD role matrix is not implemented or covered.
+Baseline: 12 named tests on `backup/pre-copilot`. Current: 23 passing named `node:test` cases (21 real-PostgreSQL integration cases, 1 public API case, and 1 Vite proxy case), plus 20 Playwright cases and 20 axe scans; the full BRD role matrix is not implemented or covered.
 
 The server structure refactor is committed separately and preserves all 15 tests present immediately before refactoring. PRJ Must APIs, UI states, permission gates, audit/outbox, task numbering, status and label operations, archive/restore and typed-name deletion are verified. See [QA_LOG.md](./QA_LOG.md) for the untested areas.

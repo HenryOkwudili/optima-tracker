@@ -218,7 +218,7 @@ Recomputed 2 December 2026 from the current `feature/brd-conformance` tree. A re
 | NFR-AVAIL | Partial | Health route exists; no backup/recovery verification. | No qualifying named acceptance test |
 | NFR-SEC | Divergent | Security headers/password hashing exist, but app task API remains globally writable after auth; no ASVS review. | No qualifying named acceptance test |
 | NFR-PRIV | Missing | No export/deletion/retention tooling. | No qualifying named acceptance test |
-| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, list, task dialog, board, notifications, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` (14 scans) |
+| NFR-A11Y | Partial | axe WCAG 2.1 A/AA scans run on current setup, sign-in, auth-error, list, task dialog, board, notifications, and options screens in both themes; manual review and complete interaction/state coverage are absent. | `test/browser/accessibility.spec.js` (20 scans) |
 | NFR-BROWSER | Missing | No cross-browser automation. | No qualifying named acceptance test |
 | NFR-I18N | Missing | No localization infrastructure. | No qualifying named acceptance test |
 | NFR-DATA | Partial | Postgres transaction wrapper exists; generic JSONB data lacks domain integrity constraints. | No qualifying named acceptance test |

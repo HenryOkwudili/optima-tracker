@@ -46,6 +46,8 @@ export default function App() {
   const [authUser, setAuthUser] = useState(null);
   const [authWorkspace, setAuthWorkspace] = useState(null);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [tasks, setTasks] = useState([]);
   const [subtasks, setSubtasks] = useState([]);
   const [workstreams, setWorkstreams] = useState([]);
@@ -77,6 +79,8 @@ export default function App() {
   useEffect(() => {
     let active = true;
     async function loadAuth() {
+      setAuthLoading(true);
+      setAuthError('');
       try {
         const status = await apiRequest('/api/auth/status');
         if (active) setSetupRequired(status.setupRequired);
@@ -84,11 +88,18 @@ export default function App() {
           try {
             const me = await apiRequest('/api/auth/me');
             if (active) setAuthUser(me.user);
-            const workspaces = await apiRequest('/api/workspaces');
-            if (active) setAuthWorkspace(workspaces.workspaces[0] || null);
-          } catch {
+          } catch (error) {
+            if (error.status !== 401) throw error;
             if (active) setAuthUser(null);
+            return;
           }
+          const workspaces = await apiRequest('/api/workspaces');
+          if (active) setAuthWorkspace(workspaces.workspaces[0] || null);
+        }
+      } catch (error) {
+        if (active) {
+          setAuthUser(null);
+          setAuthError(error.message);
         }
       } finally {
         if (active) setAuthLoading(false);
@@ -96,7 +107,7 @@ export default function App() {
     }
     loadAuth();
     return () => { active = false; };
-  }, []);
+  }, [authAttempt]);
 
   const refresh = useCallback(async () => {
     if (syncing.current) return;
@@ -382,6 +393,18 @@ export default function App() {
 
   if (authLoading) {
     return <main className="grid min-h-screen place-items-center bg-[#f4f5f7] text-sm text-slate-500 dark:bg-[#0c0e11] dark:text-slate-300" role="status">Loading Cortex Tracker…</main>;
+  }
+  if (authError) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f4f5f7] px-4 dark:bg-[#0c0e11]">
+        <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#343b47] dark:bg-[#14171c]" aria-labelledby="auth-error-title">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-lime-700 dark:text-lime-400">Cortex Tracker</p>
+          <h1 className="mt-2 text-2xl font-semibold text-slate-950 dark:text-white" id="auth-error-title">Could not connect</h1>
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300" role="alert">{authError}</p>
+          <button className="mt-5 h-11 rounded-lg bg-[#86bc25] px-4 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={() => setAuthAttempt((attempt) => attempt + 1)} type="button">Try again</button>
+        </section>
+      </main>
+    );
   }
   if (setupRequired || !authUser) {
     return (
