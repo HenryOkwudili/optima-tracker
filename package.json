@@ -1,23 +1,33 @@
 {
-  "name": "optima-closeout-tracker",
+  "name": "cortex-tracker",
   "version": "1.0.0",
   "private": true,
-  "description": "Zenith Optima close-out checklist and Kanban tracker",
+  "description": "Cortex Tracker work-management platform",
   "main": "server.js",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test test/api.test.js test/public-api.test.js test/vite-proxy.test.js test/project-backlog-component.test.js",
+    "test:e2e": "playwright test",
+    "benchmark": "node scripts/benchmark-tasks.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "express": "4.21.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.3",
     "pg": "8.13.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "tailwindcss": "^4.0.0",

@@ -1,4 +1,4 @@
-# Render Blueprint for the Optima close-out tracker.
+# Render Blueprint for Cortex Tracker. Deployment identifiers below remain unchanged.
 # Render > New > Blueprint > pick this repository.
 databases:
   - name: optima-db

@@ -1,6 +1,6 @@
-# Optima Close-out Tracker
+# Cortex Tracker
 
-Daily close-out checklist and Kanban board for the Zenith Optima engagement (close-out 13 Nov 2026).
+Cortex Tracker is a work-management platform with projects, tasks, and collaborative planning.
 One Node server, one Postgres database, and a React frontend styled with Tailwind CSS. Deploys to Render from this folder.
 
 ## 1. What you are deploying
@@ -19,14 +19,14 @@ Everyone sees changes within about 4 seconds. The browser remembers the theme, v
 
 ## 2. Before you deploy
 
-**There is no sign-in or access control. Anyone who can reach the app can view, create, edit, and delete tasks.** The Render URL is accessible to anyone who has it. Do not use this deployment for confidential or restricted data; use an approved private network or add authentication before hosting sensitive information.
+The first account is created through the setup screen. Subsequent access requires signing in, and workspace membership and role determine access to workspace data.
 
 ## 3. Deploy on Render
 
 1. Create a **private** GitHub repository and push this folder to it (do not commit `node_modules`; `.gitignore` already skips it).
 2. In Render choose **New > Blueprint**, connect GitHub, and pick the repository. Render reads `render.yaml`, builds the React app, and proposes a web service called `optima-tracker` and a database called `optima-db`.
 3. Click **Apply**. The first build takes a few minutes. The web service URL appears at the top of its page (`https://optima-tracker-xxxx.onrender.com`).
-4. Open the URL to use the tracker. No account is required.
+4. Open the URL and create the initial owner account, or sign in with an existing account.
 
 ## 4. Environment variables
 
@@ -34,6 +34,14 @@ Everyone sees changes within about 4 seconds. The browser remembers the theme, v
 |---|---|---|
 | `DATABASE_URL` | yes | Set automatically from the database. |
 | `PGSSL` | no | Set to `off` only if your database refuses TLS on an external URL. |
+| `APP_URL` | for email | Public app origin used to create password-reset links, e.g. `https://tracker.example.com`. |
+| `SMTP_HOST` | for email | Hostname of your SMTP provider. |
+| `SMTP_PORT` | no | SMTP port; defaults to `587` (`465` uses TLS by default). |
+| `SMTP_SECURE` | no | Set to `true` for direct TLS or `false` to disable it. |
+| `SMTP_USER` / `SMTP_PASS` | no | Optional SMTP credentials; set both or neither. |
+| `SMTP_FROM` | for email | Sender address, e.g. `Cortex Tracker <tracker@example.com>`. |
+| `ATTACHMENT_LIMIT_MB` | no | Per-workspace attachment storage limit in MB; defaults to `500`. |
+| `WEBHOOK_ENCRYPTION_KEY` | for webhooks | Base64-encoded 32-byte key used to encrypt webhook signing secrets. |
 
 ## 5. How it behaves
 
@@ -43,6 +51,7 @@ Everyone sees changes within about 4 seconds. The browser remembers the theme, v
 - **Configurable lists:** manage workstreams and task owners from the sidebar. Lists are shared and saved in PostgreSQL; an option cannot be removed while a task uses it.
 - **Deleting a task** also deletes its subtasks.
 - **Live updates:** the page checks for changes every 4 seconds while the tab is visible. The footer shows Live, Reconnecting or Disconnected.
+- **Dashboards:** the workspace dashboard summarizes assigned work, project progress, team workload and recent activity. Members can create filtered custom dashboards and share them read-only with the workspace.
 - **Capacity:** tested with 100 tasks and 300 subtasks loading in a single request. The practical ceiling is far higher.
 - **Excel export:** built in the browser and downloaded directly. Sheets: Tasks, Summary, Subtasks.
 - **Fonts and spreadsheet library** are served from this app, so nothing depends on a public CDN or Google Fonts (useful on locked-down networks).
@@ -57,7 +66,7 @@ SELECT at, who, action, coll, doc, detail FROM audit ORDER BY id DESC LIMIT 50;
 
 Run it from the database page in Render (Connect > External connection) with `psql`.
 
-Backups: the Excel export is the simplest copy. For a full copy use `pg_dump "<external database url>" > optima.sql`. Take one on the 13th before the database is removed.
+Backups: the Excel export is the simplest copy. For a full copy use `pg_dump "<external database url>" > cortex.sql`. Take one on the 13th before the database is removed.
 
 ## 7. Plans and costs (verify on Render's pricing page)
 
@@ -83,8 +92,26 @@ Tests (needs a throwaway database; it recreates the tables):
 TEST_DATABASE_URL=postgres://localhost/optima_test npm test
 ```
 
+Browser and accessibility checks use Playwright with mocked API responses:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite scans setup, sign-in, list, board, and list-management screens in light and dark themes. It fails on serious or critical axe WCAG 2.1 A/AA findings. GitHub Actions runs the PostgreSQL tests, production build, browser suite, and benchmark.
+
+Run the sync benchmark only against a fresh, disposable PostgreSQL database with no users or tasks:
+
+```bash
+BENCHMARK_DATABASE_URL=postgres://localhost/optima_benchmark npm run benchmark
+```
+
+The benchmark defaults to 20,000 tasks as specified in BRD section 11. Set `BENCHMARK_TASKS=10000` to measure 10,000 instead. It reports sync latency and response payload size, then removes only its uniquely prefixed fixture tasks.
+
 ## 9. Limits and access
 
-- Anyone who can reach the deployment can view, change, and delete all tracker data. Use only in a trusted network, or add authentication and access controls before using sensitive data.
-- There is no email sending. Overdue and escalation alerts appear in the bell inside the app. Email can be added later with a mail service and its key as another environment variable.
+- Sign-in and workspace access control protect tracker data.
+- Notifications appear in the bell and Inbox. Password-reset emails use the optional SMTP settings above; without SMTP, the app continues to work but cannot deliver reset links.
+- Task attachments support picker and drag-and-drop uploads up to 10 MB each and 25 per task. They are stored in PostgreSQL under the workspace quota; downloads are sandboxed and default to attachment disposition.
 - Realtime is polling, not push. A change can take up to 4 seconds to appear on another screen.

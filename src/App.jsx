@@ -1,14 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, collectionApi } from './api.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiRequest } from './api.js';
 import DashboardHeader from './components/DashboardHeader.jsx';
 import Icon from './components/Icon.jsx';
 import KanbanBoard from './components/KanbanBoard.jsx';
 import ManageOptionsDialog from './components/ManageOptionsDialog.jsx';
 import Notifications from './components/Notifications.jsx';
 import Overview from './components/Overview.jsx';
+import ActivityPage from './components/ActivityPage.jsx';
+import ProjectWorkspace from './components/ProjectWorkspace.jsx';
+import InvitationAcceptance from './components/InvitationAcceptance.jsx';
 import Sidebar from './components/Sidebar.jsx';
+import WorkspaceManagement from './components/WorkspaceManagement.jsx';
 import TaskDialog from './components/TaskDialog.jsx';
 import TaskTable from './components/TaskTable.jsx';
+import InboxPage from './components/InboxPage.jsx';
+import MyTasksPage from './components/MyTasksPage.jsx';
+import ReportsDashboard from './components/ReportsDashboard.jsx';
+import AuthGate from './components/AuthGate.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
+import useTrackerData from './hooks/useTrackerData.js';
+import useNotifications from './hooks/useNotifications.js';
 import { isFinished, isOverdue, toDateInput } from './utils.js';
 
 const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done'], ['merged', 'Merged'], ['closed', 'Closed']];
@@ -16,27 +27,40 @@ const STATUS_OPTIONS = [['all', 'All statuses'], ['open', 'Not done'], ['todo', 
 function storedValue(key, fallback) {
   try {
     const value = localStorage.getItem(key);
-    return value === null ? fallback : value;
+    const legacyKey = key.replace(/^cortex-/, 'optima-');
+    const legacyValue = localStorage.getItem(legacyKey);
+    if (value === null || value === '') {
+      if (legacyValue !== null) {
+        localStorage.setItem(key, legacyValue);
+        localStorage.removeItem(legacyKey);
+        return legacyValue || fallback;
+      }
+      return fallback;
+    }
+    if (legacyValue !== null) localStorage.removeItem(legacyKey);
+    return value;
   } catch {
     return fallback;
   }
 }
 
 function initialTheme() {
-  const saved = storedValue('optima-theme', '');
+  const saved = storedValue('cortex-theme', '');
   if (saved === 'light' || saved === 'dark') return saved;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export default function App() {
-  const [tasks, setTasks] = useState([]);
-  const [subtasks, setSubtasks] = useState([]);
-  const [workstreams, setWorkstreams] = useState([]);
-  const [owners, setOwners] = useState([]);
-  const [syncStatus, setSyncStatus] = useState('Connecting');
-  const [notice, setNotice] = useState('');
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authUser, setAuthUser] = useState(null);
+  const [authWorkspace, setAuthWorkspace] = useState(null);
+  const [authWorkspaces, setAuthWorkspaces] = useState([]);
+  const [deletedWorkspaces, setDeletedWorkspaces] = useState([]);
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authAttempt, setAuthAttempt] = useState(0);
   const [theme, setTheme] = useState(initialTheme);
-  const [date, setDate] = useState(() => storedValue('optima-day', toDateInput()));
+  const [date, setDate] = useState(() => storedValue('cortex-day', toDateInput()));
   const [allDays, setAllDays] = useState(false);
   const [workstream, setWorkstream] = useState('all');
   const [owner, setOwner] = useState('all');
@@ -44,71 +68,103 @@ export default function App() {
   const [sortKey, setSortKey] = useState('default');
   const [sortDir, setSortDir] = useState(1);
   const [search, setSearch] = useState('');
-  const [view, setView] = useState(() => storedValue('optima-view', 'list') === 'board' ? 'board' : 'list');
+  const [view, setView] = useState(() => storedValue('cortex-view', 'list') === 'board' ? 'board' : 'list');
   const [selectedTask, setSelectedTask] = useState(null);
   const [saving, setSaving] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [manageOptionsOpen, setManageOptionsOpen] = useState(false);
   const [manageOptionKind, setManageOptionKind] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => storedValue('optima-sidebar', '') === 'collapsed');
-  const revision = useRef(null);
-  const syncing = useRef(false);
-  const syncFailures = useRef(0);
+  const [page, setPage] = useState(() => new URLSearchParams(window.location.search).has('project') ? 'projects' : 'tracker');
+  const [collapsed, setCollapsed] = useState(() => storedValue('cortex-sidebar', '') === 'collapsed');
+  const {
+    addOption,
+    customFields,
+    deleteTask: removeTask,
+    labels,
+    members,
+    moveTask: moveTaskData,
+    notice,
+    optionsLoading,
+    owners,
+    refresh,
+    removeOption: removeOptionData,
+    saveTask: saveTaskData,
+    setNotice,
+    setWatching,
+    subtasks,
+    syncStatus,
+    tasks,
+    updateTask: updateTaskData,
+    workstreams,
+  } = useTrackerData(authWorkspace?.id);
+  const notificationState = useNotifications(Boolean(authUser));
+  const invitationToken = new URLSearchParams(window.location.search).get('invite');
 
-  const refresh = useCallback(async () => {
-    if (syncing.current) return;
-    syncing.current = true;
-    try {
-      const suffix = revision.current === null ? '' : `?since=${revision.current}`;
-      const result = await apiRequest(`/api/sync${suffix}`);
-      syncFailures.current = 0;
-      setSyncStatus('Live');
-      if (!result.unchanged) {
-        revision.current = result.rev;
-        setTasks(result.tasks.map(({ id, data }) => ({ id, ...data, status: data.status === 'blocked' ? 'doing' : data.status })));
-        setSubtasks(result.subtasks.map(({ id, data }) => ({ id, ...data })));
-        setWorkstreams(result.workstreams);
-        setOwners(result.owners);
-      }
-    } catch (error) {
-      syncFailures.current += 1;
-      setSyncStatus('Reconnecting');
-      if (syncFailures.current === 2) setNotice(error.message);
-    } finally {
-      syncing.current = false;
-    }
-  }, []);
+  async function reloadWorkspaces(preferredId) {
+    const workspaceData = await apiRequest('/api/workspaces');
+    setAuthWorkspaces(workspaceData.workspaces);
+    setDeletedWorkspaces(workspaceData.deletedWorkspaces || []);
+    const selected = workspaceData.workspaces.find((item) => item.id === preferredId)
+      || workspaceData.workspaces.find((item) => item.id === authWorkspace?.id)
+      || workspaceData.workspaces[0]
+      || null;
+    setAuthWorkspace(selected);
+    return selected;
+  }
 
   useEffect(() => {
-    refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 4000);
-    const onVisible = () => {
-      if (!document.hidden) refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [refresh]);
+    let active = true;
+    async function loadAuth() {
+      setAuthLoading(true);
+      setAuthError('');
+      try {
+        const status = await apiRequest('/api/auth/status');
+        if (active) setSetupRequired(status.setupRequired);
+        if (!status.setupRequired) {
+          try {
+            const me = await apiRequest('/api/auth/me');
+            if (active) setAuthUser(me.user);
+          } catch (error) {
+            if (error.status !== 401) throw error;
+            if (active) setAuthUser(null);
+            return;
+          }
+          const workspaceData = await apiRequest('/api/workspaces');
+          if (active) {
+            setAuthWorkspaces(workspaceData.workspaces);
+            setDeletedWorkspaces(workspaceData.deletedWorkspaces || []);
+            setAuthWorkspace(workspaceData.workspaces[0] || null);
+          }
+        }
+      } catch (error) {
+        if (active) {
+          setAuthUser(null);
+          setAuthError(error.message);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+    loadAuth();
+    return () => { active = false; };
+  }, [authAttempt]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try { localStorage.setItem('optima-theme', theme); } catch { /* storage is optional */ }
+    try { localStorage.setItem('cortex-theme', theme); } catch { /* storage is optional */ }
   }, [theme]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('optima-day', date);
-      localStorage.setItem('optima-view', view);
-      localStorage.setItem('optima-sidebar', collapsed ? 'collapsed' : 'open');
+      localStorage.setItem('cortex-day', date);
+      localStorage.setItem('cortex-view', view);
+      localStorage.setItem('cortex-sidebar', collapsed ? 'collapsed' : 'open');
     } catch { /* storage is optional */ }
   }, [date, view, collapsed]);
 
-  const canWrite = true;
+  const canWrite = ['member', 'admin', 'owner'].includes(authWorkspace?.role);
   const overdue = useMemo(() => tasks.filter((task) => isOverdue(task)), [tasks]);
   const matchingTasks = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -121,7 +177,7 @@ export default function App() {
       return true;
     }).sort((a, b) => {
       if (sortKey !== 'default') {
-        const priority = { high: 0, med: 1, low: 2 };
+        const priority = { urgent: 0, high: 1, med: 2, low: 3, none: 4 };
         const status = { doing: 0, todo: 1, done: 2, merged: 3, closed: 4 };
         let comparison = 0;
         if (sortKey === 'n') comparison = (a.n || 0) - (b.n || 0);
@@ -132,7 +188,7 @@ export default function App() {
         return (comparison || (a.n || 0) - (b.n || 0)) * sortDir;
       }
       const unfinished = Number(isFinished(a.status)) - Number(isFinished(b.status));
-      const priority = { high: 0, med: 1, low: 2 };
+      const priority = { urgent: 0, high: 1, med: 2, low: 3, none: 4 };
       return unfinished || (priority[a.priority] ?? 1) - (priority[b.priority] ?? 1) || (a.n || 0) - (b.n || 0);
     });
   }, [tasks, workstream, owner, statusFilter, search, sortKey, sortDir]);
@@ -146,91 +202,54 @@ export default function App() {
     if (!canWrite) return;
     setSaving(true);
     try {
-      if (selectedTask?.id) {
-        const changes = { ...values, updatedAt: Date.now() };
-        if (values.status !== selectedTask.status) changes.doneAt = isFinished(values.status) ? (selectedTask.doneAt || Date.now()) : null;
-        await collectionApi('tasks').update(selectedTask.id, changes);
-      } else {
-        const now = Date.now();
-        await collectionApi('tasks').create({ ...values, createdAt: now, doneAt: isFinished(values.status) ? now : null });
-      }
-      await refresh();
-      setSelectedTask(null);
+      await saveTaskData(selectedTask, values);
+      closeTask();
       setNotice('');
     } finally {
       setSaving(false);
     }
   }
 
-  async function updateTask(task, changes) {
-    if (!canWrite) return;
-    const payload = { ...changes, updatedAt: Date.now() };
-    if (changes.status && changes.status !== task.status) payload.doneAt = isFinished(changes.status) ? (task.doneAt || Date.now()) : null;
-    await collectionApi('tasks').update(task.id, payload);
-    await refresh();
-  }
-
   async function deleteTask() {
     if (!selectedTask?.id || !window.confirm('Delete this task and all its subtasks?')) return;
     try {
-      await collectionApi('tasks').remove(selectedTask.id);
-      await refresh();
+      await removeTask(selectedTask.id);
       setSelectedTask(null);
     } catch (error) {
       setNotice(error.message);
     }
   }
 
-  async function addSubtask(title) {
-    if (!selectedTask?.id || !canWrite) return;
-    try {
-      await collectionApi('subtasks').create({ parent: selectedTask.id, title, done: false, owner: '', createdAt: Date.now() });
-      await refresh();
-    } catch (error) {
-      setNotice(error.message);
-      throw error;
-    }
-  }
-
-  async function updateSubtask(subtask, changes) {
-    if (!canWrite) return;
-    try {
-      await collectionApi('subtasks').update(subtask.id, changes);
-      await refresh();
-    } catch (error) {
-      setNotice(error.message);
-    }
-  }
-
-  async function deleteSubtask(subtask) {
-    if (!canWrite || !window.confirm(`Delete subtask "${subtask.title}"?`)) return;
-    try {
-      await collectionApi('subtasks').remove(subtask.id);
-      await refresh();
-    } catch (error) {
-      setNotice(error.message);
-    }
-  }
-
-  async function addOption(kind, name) {
-    await apiRequest(`/api/options/${kind}`, { method: 'POST', body: { name } });
-    await refresh();
-  }
-
   async function removeOption(kind, name) {
-    await apiRequest(`/api/options/${kind}/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    await removeOptionData(kind, name);
     if (kind === 'workstreams' && workstream === name) setWorkstream('all');
     if (kind === 'owners' && owner === name) setOwner('all');
-    await refresh();
   }
 
   async function changeStatus(task, status) {
+    if (view === 'board') {
+      try {
+        await moveTaskData(task.id, status);
+      } catch (error) {
+        setNotice(error.message);
+      }
+      return;
+    }
     await patchTask(task, { status });
   }
 
-  async function patchTask(task, changes) {
+  async function moveBoardTask(taskId, status, beforeTaskId) {
     try {
-      await updateTask(task, changes);
+      await moveTaskData(taskId, status, beforeTaskId);
+    } catch (error) {
+      setNotice(error.message);
+    }
+  }
+
+  async function patchTask(task, changes) {
+    if (!canWrite) return;
+    try {
+      await updateTaskData(task, changes);
     } catch (error) {
       setNotice(error.message);
     }
@@ -241,8 +260,50 @@ export default function App() {
       status,
       ws: workstream === 'all' ? '' : workstream,
       owner: owner === 'all' || owner === '__none' ? '' : owner,
+      day: date,
     });
-  }, [owner, workstream]);
+  }, [date, owner, workstream]);
+
+  function openTask(task) {
+    setSelectedTask(task);
+    if (task?.id) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('task', task.id);
+      window.history.pushState({ taskId: task.id }, '', url);
+    }
+  }
+
+  function closeTask() {
+    setSelectedTask(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('task');
+    window.history.pushState({}, '', url);
+  }
+
+  async function quickAddTask(title) {
+    const now = Date.now();
+    await saveTaskData(null, {
+      title,
+      ws: workstream === 'all' ? '' : workstream,
+      owner: owner === 'all' || owner === '__none' ? '' : owner,
+      watcher: '',
+      priority: 'med',
+      status: 'todo',
+      day: date,
+      due: '',
+      note: '',
+      createdAt: now,
+      doneAt: null,
+      labelIds: [],
+    });
+  }
+
+  useEffect(() => {
+    const taskId = new URLSearchParams(window.location.search).get('task');
+    if (!taskId) return;
+    const task = tasks.find((item) => item.id === taskId);
+    if (task) setSelectedTask(task);
+  }, [tasks]);
 
   function sortTasks(key) {
     if (sortKey === key) setSortDir((direction) => direction * -1);
@@ -290,12 +351,18 @@ export default function App() {
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(taskRows), 'Tasks');
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(summaryRows), 'Summary');
     xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(subtaskRows), 'Subtasks');
-    xlsx.writeFile(workbook, 'optima-closeout.xlsx');
+    xlsx.writeFile(workbook, 'cortex-tracker-export.xlsx');
   }
 
   useEffect(() => {
     function onKeyDown(event) {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
       if (event.key.toLowerCase() === 'n' && canWrite) {
         event.preventDefault();
@@ -312,10 +379,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canWrite, createTask]);
 
+  useEffect(() => {
+    function onPopState() {
+      const taskId = new URLSearchParams(window.location.search).get('task');
+      setSelectedTask(taskId ? tasks.find((task) => task.id === taskId) || null : null);
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [tasks]);
+
   const renderSidebar = (isCollapsed, onCollapse) => (
     <Sidebar
       collapsed={isCollapsed}
       onCollapse={onCollapse}
+      onPageChange={(value) => { setPage(value); setMobileMenuOpen(false); }}
+      onNotifications={() => setNotificationsOpen((value) => !value)}
+      page={page}
       onAddOwner={() => { setManageOptionKind('owners'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
       onAddWorkstream={() => { setManageOptionKind('workstreams'); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
       onManageOptions={() => { setManageOptionKind(null); setManageOptionsOpen(true); setMobileMenuOpen(false); }}
@@ -330,17 +409,80 @@ export default function App() {
       owners={owners}
       tasks={tasks}
       theme={theme}
+      notificationsOpen={notificationsOpen}
+      unreadCount={notificationState.unreadCount}
       workstream={workstream}
       workstreams={workstreams}
     />
   );
   const dayCount = new Set(tasks.map((task) => task.day).filter(Boolean)).size;
 
+  if (invitationToken) return <InvitationAcceptance token={invitationToken} />;
+  if (authLoading) {
+    return <main className="grid min-h-screen place-items-center bg-[#f4f5f7] text-sm text-slate-500 dark:bg-[#0c0e11] dark:text-slate-300" role="status">Loading Cortex Tracker…</main>;
+  }
+  if (authError) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#f4f5f7] px-4 dark:bg-[#0c0e11]">
+        <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-[#343b47] dark:bg-[#14171c]" aria-labelledby="auth-error-title">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-lime-700 dark:text-lime-400">Cortex Tracker</p>
+          <h1 className="mt-2 text-2xl font-semibold text-slate-950 dark:text-white" id="auth-error-title">Could not connect</h1>
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300" role="alert">{authError}</p>
+          <button className="mt-5 h-11 rounded-lg bg-[#86bc25] px-4 text-sm font-semibold text-slate-950 hover:bg-[#97cf2e]" onClick={() => setAuthAttempt((attempt) => attempt + 1)} type="button">Try again</button>
+        </section>
+      </main>
+    );
+  }
+  if (setupRequired || !authUser) {
+    return (
+      <AuthGate
+        setupRequired={setupRequired}
+        onAuthenticated={async () => {
+          const me = await apiRequest('/api/auth/me');
+          setAuthUser(me.user);
+          setSetupRequired(false);
+          await reloadWorkspaces();
+        }}
+      />
+    );
+  }
+  if (!authWorkspace) {
+    return (
+      <WorkspaceManagement
+        deletedWorkspaces={deletedWorkspaces}
+        onRefreshWorkspaces={reloadWorkspaces}
+        userId={authUser.id}
+        workspaces={authWorkspaces}
+      />
+    );
+  }
+
   return (
     <div className={`min-h-screen bg-[#f4f5f7] text-slate-900 dark:bg-[#0c0e11] dark:text-slate-100 lg:grid ${collapsed ? 'lg:grid-cols-[72px_minmax(0,1fr)]' : 'lg:grid-cols-[330px_minmax(0,1fr)]'}`}>
       <div className="hidden h-screen lg:sticky lg:top-0 lg:block">{renderSidebar(collapsed, () => setCollapsed((value) => !value))}</div>
       {mobileMenuOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close navigation" className="absolute inset-0 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} type="button" /><div className="relative h-full w-[300px]">{renderSidebar(false)}</div></div>}
       <main className="min-w-0">
+        {page === 'projects' ? <ProjectWorkspace
+          deletedWorkspaces={deletedWorkspaces}
+          onRefreshWorkspaces={reloadWorkspaces}
+          onSwitchWorkspace={(id) => setAuthWorkspace(authWorkspaces.find((item) => item.id === id) || null)}
+          userId={authUser.id}
+          workspace={authWorkspace}
+          workspaces={authWorkspaces}
+        />
+          : page === 'reports' ? <ReportsDashboard workspace={authWorkspace} workspaceRole={authWorkspace?.role} />
+          : page === 'activity' ? <ActivityPage workspace={authWorkspace} />
+          : page === 'my-tasks' ? <MyTasksPage />
+            : page === 'inbox' ? <InboxPage
+              notifications={notificationState.notifications}
+              unreadCount={notificationState.unreadCount}
+              notificationLoading={notificationState.loading}
+              notificationError={notificationState.error}
+              onMarkRead={notificationState.markRead}
+              onMarkAllRead={notificationState.markAllRead}
+              onRetryNotifications={notificationState.refresh}
+            />
+              : <>
         <DashboardHeader
           allDays={allDays}
           canWrite={canWrite}
@@ -353,6 +495,7 @@ export default function App() {
           onNotifications={() => setNotificationsOpen((open) => !open)}
           onToday={() => { setDate(toDateInput()); setAllDays(false); }}
           overdue={overdue}
+          unreadCount={notificationState.unreadCount}
           showNotifications={notificationsOpen}
         />
         <div className="grid gap-5 px-5 py-6 lg:px-8">
@@ -360,7 +503,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-slate-200 dark:border-[#242a33]">
             <div className="flex" role="tablist" aria-label="View">
               {[['list', 'List', 'list'], ['board', 'Board', 'board']].map(([key, label, icon]) => (
-                <button aria-selected={view === key} className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-medium ${view === key ? 'border-[#86bc25] text-slate-950 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`} key={key} onClick={() => setView(key)} role="tab" type="button"><Icon className="size-4" name={icon} />{label}</button>
+                <button aria-selected={view === key} className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-medium ${view === key ? 'border-[#86bc25] text-slate-950 dark:text-white' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`} key={key} onClick={() => setView(key)} role="tab" type="button"><Icon className="size-4" name={icon} />{label}</button>
               ))}
             </div>
             <div className="ml-auto flex flex-wrap items-center gap-3 pb-2">
@@ -372,7 +515,7 @@ export default function App() {
               <select aria-label="Filter by status" className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 dark:border-[#343b47] dark:bg-[#14171c] dark:text-slate-200" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
                 {STATUS_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              <span className="whitespace-nowrap text-sm text-slate-400">{visibleTasks.length} of {tasks.length} shown</span>
+              <span className="whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">{visibleTasks.length} of {tasks.length} shown</span>
             </div>
           </div>
           {(workstream !== 'all' || owner !== 'all') && (
@@ -383,34 +526,43 @@ export default function App() {
           )}
           <Overview tasks={visibleTasks} />
           {view === 'list'
-            ? <TaskTable canWrite={canWrite} onCreate={() => createTask()} onOpen={setSelectedTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
-            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onOpen={setSelectedTask} onStatus={(taskOrId, status) => {
+            ? <TaskTable canWrite={canWrite} customFields={customFields} labels={labels} members={members} onAssignee={(task, member) => patchTask(task, { assigneeId: member?.id || null, owner: member?.displayName || '' })} onCreate={() => createTask()} onQuickAdd={quickAddTask} onOpen={openTask} onShowAllDates={() => setAllDays(true)} onSort={sortTasks} onStatus={changeStatus} otherDateTaskCount={otherDateTaskCount} sortDir={sortDir} sortKey={sortKey} subtasks={subtasks} tasks={visibleTasks} />
+            : <KanbanBoard canWrite={canWrite} onCreate={createTask} onMove={moveBoardTask} onOpen={openTask} onStatus={(taskOrId, status) => {
               const task = typeof taskOrId === 'string' ? tasks.find((item) => item.id === taskOrId) : taskOrId;
               if (task) changeStatus(task, status);
             }} subtasks={subtasks} tasks={visibleTasks} />}
-          <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-500 dark:text-slate-400">
+          <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-2"><span className={`size-2 rounded-full ${syncStatus === 'Live' ? 'bg-[#86bc25]' : syncStatus === 'Disconnected' ? 'bg-red-500' : 'bg-amber-400'}`} />{syncStatus}</span>
             <span>Export covers all {tasks.length} tasks across {dayCount} {dayCount === 1 ? 'day' : 'days'}.</span>
             <span>Shortcuts: <b className="text-slate-700 dark:text-slate-200">N</b> new task, <b className="text-slate-700 dark:text-slate-200">/</b> search, <b className="text-slate-700 dark:text-slate-200">[</b> sidebar</span>
           </footer>
         </div>
+              </>}
       </main>
-      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications canWrite={canWrite} onClose={() => setNotificationsOpen(false)} onOpen={(task) => { setSelectedTask(task); setNotificationsOpen(false); }} onPatch={patchTask} tasks={overdue} /></div>}
+      {page === 'tracker' && <>
       {selectedTask && <TaskDialog
         canWrite={canWrite}
+        currentUserId={authUser.id}
         defaultDay={allDays ? toDateInput() : date}
-        onAddSubtask={addSubtask}
-        onClose={() => setSelectedTask(null)}
+        labels={labels}
+        members={members}
+        onClose={closeTask}
         onDelete={deleteTask}
-        onDeleteSubtask={deleteSubtask}
+        onDataChanged={refresh}
+        onToggleWatch={(watching) => setWatching(selectedTask.id, watching)}
+        optionsLoading={optionsLoading}
         onSave={saveTask}
-        onUpdateSubtask={updateSubtask}
         owners={owners}
         saving={saving}
-        subtasks={subtasks.filter((subtask) => subtask.parent === selectedTask.id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))}
+        workspaceRole={authWorkspace?.role}
+        workspaceId={authWorkspace.id}
         task={selectedTask}
         workstreams={workstreams}
       />}
+      {commandOpen && <CommandPalette onClose={() => setCommandOpen(false)} onCreateTask={() => {
+        setCommandOpen(false);
+        createTask();
+      }} />}
       {manageOptionsOpen && <ManageOptionsDialog
         initialAddKind={manageOptionKind}
         onAdd={addOption}
@@ -419,6 +571,23 @@ export default function App() {
         owners={owners}
         workstreams={workstreams}
       />}
+      </>}
+      {notificationsOpen && <div className="fixed right-5 top-[62px] z-30 lg:right-8"><Notifications
+        canWrite={canWrite}
+        labels={labels}
+        members={members}
+        notifications={notificationState.notifications}
+        notificationError={notificationState.error}
+        notificationLoading={notificationState.loading}
+        onClose={() => setNotificationsOpen(false)}
+        onMarkAllRead={notificationState.markAllRead}
+        onMarkRead={notificationState.markRead}
+        onOpen={(task) => { openTask(task); setNotificationsOpen(false); }}
+        onPatch={patchTask}
+        tasks={overdue}
+        unreadCount={notificationState.unreadCount}
+        workspaceId={authWorkspace.id}
+      /></div>}
     </div>
   );
 }

@@ -5,7 +5,7 @@ export const STATUSES = [
   { value: 'merged', label: 'Merged', color: 'violet' },
   { value: 'closed', label: 'Closed', color: 'slate' },
 ];
-export const PRIORITIES = ['high', 'med', 'low'];
+export const PRIORITIES = ['urgent', 'high', 'med', 'low', 'none'];
 export const isFinished = (status) => ['done', 'merged', 'closed'].includes(status);
 
 export function toDateInput(date = new Date()) {
